@@ -16,7 +16,9 @@ can reach the existing host-only LiteLLM compatibility endpoint on port 18080.
 
 ## Decision
 
-Install one digest-pinned OpenBot server in the existing agents VM. Keep the
+Install one OpenBot server in the existing agents VM. The selected lifecycle
+uses OpenBot's `latest` tag, pulls it on each service start, and checks that the
+running container matches the pulled image before declaring it healthy. Keep the
 container on its own user-defined Docker bridge with no host ports, Docker
 socket, host networking, or host-data mounts. Track the upstream seccomp profile,
 drop Linux capabilities, and bound memory, CPU, processes, shared memory, and
@@ -43,7 +45,7 @@ for OpenBot agents. Keep a separate non-expiring key for this provider, limited
 to `chatgpt-sol-latest`, `chatgpt-terra-latest`, and `chatgpt-luna-latest`, with
 MCP access denied. The existing `automation-moe` key and provider remain
 separate. Configure the OpenBot custom provider at
-`https://mcp.home.arpa/v1`; the three aliases become available to the owner,
+`https://llm.home.arpa/v1`; the three aliases become available to the owner,
 while agent assignment remains deliberate. The initial assignment is Researcher
 to `chatgpt-sol-latest`; Terra and Luna remain selectable without changing other
 agents. LiteLLM retains the ChatGPT OAuth material; OpenBot receives only its
@@ -81,6 +83,9 @@ cloud provider from receiving assigned agent prompts or files.
 
 Accepted for the pinned Home Core deployment; remote client connectivity and
 model routing remain subject to live verification after owner sign-in.
+The second, isolated infrastructure-operator server is specified by
+[ADR-037](037-openbot-infrastructure-maintenance.md); it does not change this
+team server's tool grants.
 
 ## Evidence
 

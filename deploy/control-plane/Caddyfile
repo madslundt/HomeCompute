@@ -384,9 +384,9 @@ import /config/video-api/Caddyfile
 	import ai_api
 }
 
-# The MCP hostname exposes LiteLLM's authenticated MCP endpoint and operator
-# UI. It stays on the existing private LAN/Tailscale Caddy listeners.
-{$MCP_FQDN} {
+# The LiteLLM hostname exposes the authenticated model API, MCP endpoint, and
+# operator UI. It stays on the existing private LAN/Tailscale Caddy listeners.
+{$LLM_FQDN} {
 	tls internal
 	encode zstd gzip
 	import litellm_proxy
@@ -402,14 +402,6 @@ import /config/video-api/Caddyfile
 {$AI_LEGACY_FQDN} {
 	tls /data/tailscale-tls/current/cert.pem /data/tailscale-tls/current/key.pem
 	import ai_api
-}
-
-# Native OpenClaw dashboard on the home LAN. The IP origin is accepted by
-# OpenClaw's private same-origin checks; authentication and pairing stay native.
-192.168.30.122 {
-	tls internal
-	encode zstd gzip
-	reverse_proxy 172.28.200.1:18792
 }
 
 agents.home.arpa {
@@ -455,14 +447,7 @@ agents.home.arpa {
 			}
 		}
 		handle {
-			reverse_proxy 172.28.200.1:18802 {
-				header_up Host 127.0.0.1:18802
-				header_up X-HomeCompute-Office-Origin https://agents.home.arpa
-				transport http {
-					dial_timeout 3s
-					response_header_timeout 10s
-				}
-			}
+			respond "Not found" 404
 		}
 	}
 	respond "Forbidden" 403

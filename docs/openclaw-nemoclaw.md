@@ -25,6 +25,15 @@ Docker container state are not yet reconciled into an automated source-owned
 pause lifecycle. Verify the current guest state before resuming or removing
 OpenClaw.
 
+**Retirement source change (2026-11-15):** The current checkout removes both
+OpenClaw dashboard routes, the Homepage card, and the Home Core bridge units.
+After a reviewed release, disable the two guest forwarding units using the
+[retired Agent Office instructions](../deploy/agent-office/README.md). The
+`agent-openclaw` sandbox remains stopped with its data retained until a fresh,
+completed off-host agents-VM backup is verified. The scheduled NAS backup on
+2026-11-15 failed during Hermes state export; do not delete the sandbox yet.
+Hermes, OpenBot, OpenShell and the shared agents VM remain in service.
+
 On 2026-10-10, the operator approved recovery and automatic restart. The agents
 VM now has 24 GiB; OpenClaw and Hermes each have an 8 GiB hard memory limit,
 and Chromium has 4 GiB. These containers have no additional swap allowance.

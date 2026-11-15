@@ -1,5 +1,33 @@
 # OpenClaw agent office
 
+> This source revision retires the native OpenClaw dashboard and Agent Office
+> routes and Homepage cards.
+> `agents.home.arpa` remains reserved for the Hermes dashboard at `/hermes/`.
+> Deploy the reviewed source before removing guest units. Do not remove the
+> shared DNS record as part of OpenClaw cleanup.
+
+After the reviewed Home Core release removes the host bridge route, remove only
+the two office forwarding units in the agents VM. As `hermes-operator`, run:
+
+```bash
+systemctl --user disable --now homecompute-agent-office-forward.service
+sudo systemctl disable --now homecompute-agent-office-proxy.service
+if sudo systemctl cat homecompute-openclaw-dashboard-proxy.service >/dev/null 2>&1; then
+  sudo systemctl disable --now homecompute-openclaw-dashboard-proxy.service
+fi
+sudo rm -f /etc/xdg/systemd/user/homecompute-agent-office-forward.service \
+  /etc/systemd/system/homecompute-agent-office-proxy.service \
+  /etc/systemd/system/homecompute-openclaw-dashboard-proxy.service
+sudo systemctl daemon-reload
+systemctl --user daemon-reload
+```
+
+The `agent-openclaw` sandbox is already stopped and its data is retained. Do
+not delete it until a fresh, completed off-host agents-VM backup is verified;
+the 2026-11-15 scheduled NAS backup failed during the Hermes state export.
+OpenShell and the agents VM are shared with Hermes and OpenBot, so keep those
+services and the `agents.home.arpa` DNS record.
+
 A local, read-only illustrated robot laboratory for the team declared in
 [`config/openclaw-team.json`](../../config/openclaw-team.json). Agent names come
 from that source; instructions, messages, channel IDs, tool arguments/results,

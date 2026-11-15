@@ -333,20 +333,22 @@ test('published origin requires operator credentials for UI, assets, and metadat
   assert.equal((await http(port, '/api/office', { ...headers, Origin: 'https://foreign.home.arpa', Authorization: valid })).status, 403);
 });
 
-test('DNS, Homepage and private HTTPS path agree and retain a Caddy-only bridge', async () => {
+test('office is retired while agents.home.arpa remains for Hermes', async () => {
   const dns = JSON.parse(await readFile(new URL('config/agent-office-dns.json', root), 'utf8'));
   assert.deepEqual(dns.records, [{ name: 'agents.home.arpa', type: 'A', value: '192.168.30.122', ttl: 300 }]);
   const homepage = await readFile(new URL('deploy/homepage/config/services.yaml', root), 'utf8');
-  assert.match(homepage, /id: homecore-agent-office[\s\S]*?href: https:\/\/agents\.home\.arpa\//);
+  assert.doesNotMatch(homepage, /homecore-agent-office|Agent office|homecore-openclaw|    - OpenClaw:/);
+  assert.match(homepage, /href: https:\/\/agents\.home\.arpa\/hermes\//);
   const caddy = await readFile(new URL('deploy/control-plane/Caddyfile', root), 'utf8');
   assert.match(caddy, /agents\.home\.arpa \{\s*tls internal/);
-  assert.match(caddy, /header_up X-HomeCompute-Office-Origin https:\/\/agents\.home\.arpa/);
-  const nix = await readFile(new URL('modules/nixos/agent-office.nix', root), 'utf8');
-  assert.match(nix, /-s 172\.28\.200\.2\/32 -d 172\.28\.200\.1\/32/);
-  assert.ok(!nix.includes('allowedTCPPorts'));
-  assert.match(nix, /TCP4:10\.77\.20\.2:18803/);
-  const guest = await readFile(new URL('deploy/agent-office/guest-proxy.service', root), 'utf8');
-  assert.match(guest, /TCP4-LISTEN:18803,bind=10\.77\.20\.2,reuseaddr,fork TCP4:127\.0\.0\.1:18802/);
+  assert.match(caddy, /handle_path \/hermes\/\*/);
+  assert.match(caddy, /respond "Not found" 404/);
+  assert.doesNotMatch(caddy, /reverse_proxy 172\.28\.200\.1:18802/);
+  assert.doesNotMatch(caddy, /Native OpenClaw dashboard|reverse_proxy 172\.28\.200\.1:18792/);
+  const host = await readFile(new URL('hosts/home-core/default.nix', root), 'utf8');
+  assert.match(host, /homecompute\.agentOffice\.enable = false/);
+  assert.doesNotMatch(host, /systemd\.services\.homecompute-openclaw-dashboard-(?:proxy|serve)/);
+  assert.match(host, /extraStopCommands[\s\S]*-m comment --comment hc-openclaw-dashboard/);
 });
 
 test('plugin registers observation hooks without modifying agent policies', () => {

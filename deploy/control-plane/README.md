@@ -107,7 +107,7 @@ dollar budget. There is no automatic API-key fallback.
 
 ## Central MCP gateway
 
-LiteLLM also owns the private MCP gateway on `https://mcp.home.arpa/mcp`. Keep
+LiteLLM also owns the private MCP gateway on `https://llm.home.arpa/mcp`. Keep
 server definitions in `litellm-config.yaml`. The catalog contains the local
 read-only Aula and TilbudsTrolden services, public Context7 documentation, and
 the n8n instance MCP with its reviewed 55-tool catalog. It also has three
@@ -131,8 +131,11 @@ Servers are configured with
 `allow_all_keys: false`; `n8n-owner` grants the reviewed instance catalog,
 while `docs-public` grants only Context7. Each HomeCompute relay alias has a
 distinct access group, and its client must present that principal's existing
-bearer. OpenBot connections are server-wide, so its dedicated key grants the
-full catalog to all OpenBot agents. The `openbot-agent` key remains restricted
+bearer. OpenBot connections are server-wide, so its team server's dedicated key
+grants the full catalog to all agents on that server. The isolated
+`home-core-operator` server uses a separate key and only the
+`homecompute_openbot_maintenance` server; that alias is not in
+`all-harness-mcps`. The `openbot-agent` key remains restricted
 to `automation-moe` for model requests and receives the `all-harness-mcps`
 group for MCP access. The Android alias remains allowlisted to five read tools
 and five bounded UI interaction tools; the full catalog group does not change
@@ -147,7 +150,7 @@ calls disabled.
 For setup and the client migration plan, see [ADR-033](../../docs/adr/033-litellm-mcp-gateway.md)
 and the [gateway evaluation](../../docs/research/mcp-gateway-evaluation-2026-11-10.md).
 
-The `mcp.home.arpa` private DNS A record must point to `192.168.30.122` in the
+The `llm.home.arpa` private DNS A record must point to `192.168.30.122` in the
 home LAN resolver. Use `/mcp` for MCP clients and `/ui/` for the LiteLLM Admin
 UI; `/mcp` is a protocol endpoint, so opening it in a browser without a client
 key returns an authentication challenge. The Homepage administration card
@@ -211,6 +214,12 @@ allows all origins without cookies and handles OPTIONS on the API base and
 exposed model-listing/inference paths, including bare checks and trailing
 slashes. It includes private-network approval for clients that request it.
 Actual request methods remain restricted; management routes remain unexposed.
+The keyless network key is intentionally local-only, so `/v1/models` at
+`ai.home.arpa` does not list the `chatgpt-*-latest` subscription aliases. To use
+those aliases, point the client at `https://llm.home.arpa/v1` and provide a
+LiteLLM virtual key explicitly scoped to the desired ChatGPT aliases. The
+`llm.home.arpa` host also serves `/mcp` and the LiteLLM operator UI; its
+`/v1/models` response is filtered by that key's model scope.
 
 The opt-in Daythread long-recording Whisper path uses the separate
 `/recording-stt/v1/audio/transcriptions` route. Caddy accepts it only from the

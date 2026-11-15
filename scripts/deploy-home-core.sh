@@ -209,7 +209,7 @@ docker exec -i homecompute-control-plane-postgres-1 \
   psql -X -v ON_ERROR_STOP=1 -U postgres -d litellm < "$release/deploy/control-plane/token-usage.sql"
 # LiteLLM defaults MCP access to open when no key or team declares a policy.
 # Apply an explicit deny to existing unscoped keys before starting Caddy with
-# the MCP hostname; preserve any already explicit MCP grants.
+# the LiteLLM hostname; preserve any already explicit MCP grants.
 python3 "$release/scripts/setup-litellm-mcp-default-deny.py"
 python3 "$release/scripts/setup-litellm-harness-mcp-access.py"
 python3 "$release/scripts/setup-network-inference.py"
