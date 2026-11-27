@@ -1,6 +1,41 @@
 # Hermes household owner agent
 
+## Owner's Desktop Bots roster
+
+In Hermes Desktop, select **Bots** on the existing `agents.home.arpa`
+connection. Set the display title of its `default` bot to **Hermes Owner**.
+Keep the existing profile, model, memory and tools. From the roster's
+context menu, hide `chatgpt-sol`, `chatgpt-luna` and `chatgpt-terra`.
+On the owner's Mac, hide the unused default bot under **This device** as well.
+Use the eye button to show hidden bots and **Unhide Bot** to restore a row.
+Keep the owner connection and each profile's settings in place.
+
+Use Hermes Owner for private planning, commitments and home operations.
+OpenBot's Home Planner and Researcher handle their respective specialist
+workflows. The visible Hermes bot and the owner's pinned chats use the
+same owner profile. [Hermes Bot Mode](https://github.com/NousResearch/hermes-agent/blob/v0.23.0/website/docs/user-guide/bot-mode.md#the-bots-pane).
+
+Choose a model from the composer in a Hermes Owner conversation to use that
+model with the existing profile memory. Verify **ChatGPT Sol (latest)** in the
+Owner bot after the Webapp connects. Sessions opened before changing the
+default can retain a model selection. In each named owner shortcut that still
+shows the old model, select `chatgpt-sol-latest` from **HomeCompute Sol** in the
+composer. The three optional ChatGPT model profiles have their own memory
+and credentials.
+
 ## Owner chat specialists
+
+The authenticated Webapp's **Pinned** section is the everyday entry point for
+the Owner's Day Plan, Follow-through and Home Ops conversations. To rebuild
+these shortcuts, create three chats in the existing Owner profile, give them
+the names below and pin them. Give each chat its job in the initial message.
+Day Plan covers calendar, Aula and preparation. Follow-through covers
+commitments and existing tasks. Home Ops covers home, energy and service status.
+Use the existing tools and approvals for subsequent requests. Open each pinned
+chat once to confirm it resumes under the Owner profile. These conversations
+share the profile's durable memory. Unpin a conversation to remove its shortcut.
+
+### Managed slash-command skills
 
 Use a fresh chat in the existing owner-only Hermes Mattermost DM or authenticated
 Webapp. The specialist roles use the owner runtime and its existing scoped tools.
@@ -286,15 +321,15 @@ NVIDIA's complete managed Hermes sandbox by digest. This integrates Hermes
 Hermes itself to 0.23.0 while retaining the startup, credential and recovery contracts. Do not replace
 the managed image with the standalone upstream image: it omits these contracts.
 
-Use local `automation-moe` through the private compatibility bridge. Hermes
-is capped at 65,536 context tokens, below the observed backend capacity, to
-keep its memory and compaction behavior predictable. Hermes
-uses the backend-supported `medium` reasoning setting for interactive work;
-`high` is rejected by this model's current server. Hermes
-has its own LiteLLM virtual key, restricted to that alias. No cloud fallback is
-configured. Mattermost access is limited to the owner user ID in the non-secret
-config. Tokens remain in private guest secret files and OpenShell's credential
-store. Keep personal data out of operational evidence and Git.
+Use `local-only` for Owner inference and `automation-moe` for managed bootstrap
+through the private compatibility bridge. Hermes is capped at 65,536 context
+tokens, below the observed backend capacity, to keep memory and compaction
+predictable. Use the backend-supported `medium` effort when selecting the
+legacy `automation-moe` route, which rejects `high`. The Owner LiteLLM key
+permits these two private aliases. Mattermost access is limited to the owner
+user ID in the non-secret config. Tokens remain in private guest secret files
+and OpenShell's credential store. Keep personal data out of operational
+evidence and Git.
 Inference settings retain the managed `${COMPATIBLE_API_KEY}` environment
 expression. Never persist a resolved `openshell:resolve:env:...` credential
 reference: its runtime scope can change across a native restart or VM boot.
@@ -310,6 +345,19 @@ Copy `config/hermes-agent.env.example` into an operator-owned private directory,
 mode 0600. Provision the LiteLLM key with
 `scripts/provision-hermes-litellm-key.py` once, and store the dedicated bot token
 at the configured secret path, mode 0600. Never put tokens into argv or Git.
+
+If the Owner profile selects `local-only` and its existing LiteLLM credential
+only lists `automation-moe`, reconcile the grant from the operator workstation:
+
+```bash
+python3 scripts/provision-hermes-litellm-key.py --reconcile-local-only plan
+python3 scripts/provision-hermes-litellm-key.py --reconcile-local-only apply
+```
+
+The same credential then permits both private aliases, including
+`automation-moe` for managed bootstrap. Confirm `local-only` inference with a
+synthetic prompt in the sandbox. If you restore the legacy model binding,
+`--reconcile-local-only rollback` restores the `automation-moe`-only grant.
 
 Every mutation requires external mode-0600 readiness records for
 `off-host-backup` and `agents-network`, each with schema_version 1, status

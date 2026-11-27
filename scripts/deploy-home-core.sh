@@ -213,6 +213,7 @@ docker exec -i homecompute-control-plane-postgres-1 \
 python3 "$release/scripts/setup-litellm-mcp-default-deny.py"
 python3 "$release/scripts/setup-litellm-harness-mcp-access.py"
 python3 "$release/scripts/setup-network-inference.py"
+python3 "$release/scripts/setup-lan-catalog-key.py"
 python3 "$release/scripts/renew-gateway-certificate.py" --no-restart
 # Release Homepage's former LAN port 80 before the gateway claims it.
 "${homepage[@]}" up -d --wait --wait-timeout 180

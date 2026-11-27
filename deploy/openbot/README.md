@@ -156,6 +156,14 @@ In OpenBot's `home-core` server settings, add a **Streamable HTTP** connection:
 - URL: `https://llm.home.arpa/mcp`
 - Header: `x-litellm-api-key: Bearer <OpenBot MCP key>`
 
+For OpenBot's embedded Hermes 0.22.7, add `Accept: application/json` to the
+row. Hermes runs an HTTP preflight before the MCP handshake. LiteLLM answers
+its fallback GET quickly with that header, avoiding the five-second wait on
+an open event stream. The MCP transport supplies its own protocol Accept
+header for the handshake and discovery. Test the configured row, then check
+for `aula-aula_discover` and `tilbudstrolden-search_deals` in a fresh local
+Hermes thread using discovery only.
+
 Add these role-specific headers using the guarded export commands in
 `scripts/setup-hermes-mcp.py` (run on Home Core from the deployed full SHA):
 
@@ -177,6 +185,34 @@ Do not reuse one role's bearer as another role. Test before saving; the list
 should include all seven configured aliases. This connection is available to every
 OpenBot agent, so protect the key and delegated bearers as full household and
 workflow access. Revoke the `openbot-agent` key to withdraw LiteLLM catalog access.
+
+### Hermes owner context connection
+
+If the shared connection omits the `homecompute_hermes` tools, keep that
+connection and its existing grants. On OpenBot 0.73.0 and LiteLLM 1.109.1,
+the owner alias was discoverable when selected explicitly and given its
+relay bearer in `Authorization`.
+
+On the same owner server, add a Streamable HTTP connection named
+`homecompute-owner` at `https://llm.home.arpa/mcp`. Reuse the existing
+OpenBot MCP key and Hermes owner relay credential in the secure fields:
+
+| Header | Value |
+| --- | --- |
+| `x-litellm-api-key` | `Bearer <existing OpenBot MCP key>` |
+| `x-mcp-servers` | `homecompute_hermes` |
+| `Authorization` | `Bearer <existing Hermes owner relay credential>` |
+| `Accept` | `application/json` |
+
+Test the connection and confirm it lists `homecompute_context_memory` and
+`homecompute_context_improvements` under the owner alias. Save and verify
+each with a read-only call in a new local Hermes thread. Confirm discovery
+still works through the original `homecompute` connection. Standalone Hermes
+uses its existing direct relay to reach the same context service. Its native
+profile memory and OpenBot agent memories each stay in their own store.
+
+For rollback, disable the added connection and verify the original connection
+from a fresh thread. No gateway grant change is needed for this setup or rollback.
 
 ### Isolated infrastructure maintenance server
 

@@ -384,12 +384,68 @@ import /config/video-api/Caddyfile
 	import ai_api
 }
 
-# The LiteLLM hostname exposes the authenticated model API, MCP endpoint, and
-# operator UI. It stays on the existing private LAN/Tailscale Caddy listeners.
+# The canonical API grants keyless inference and public MCP lookup to the
+# trusted Default LAN. Match the socket peer for both credentials.
 {$LLM_FQDN} {
 	tls internal
 	encode zstd gzip
-	import litellm_proxy
+
+	@model_api_slash path /v1/models/ /v1/responses/ /v1/chat/completions/ /v1/completions/ /v1/audio/transcriptions/ /v1/audio/speech/ /v1/embeddings/ /v1/videos/
+	uri @model_api_slash strip_suffix /
+	@lan_inference {
+		remote_ip 192.168.10.0/24
+		header !X-Litellm-Api-Key
+		header !Api-Key
+		header !X-Api-Key
+		header !X-Goog-Api-Key
+		header !Ocp-Apim-Subscription-Key
+		expression <<CEL
+			(!header({'Authorization': '*'}) || header({'Authorization': 'Bearer local'})) &&
+			(!header({'Origin': '*'}) || header({'Origin': 'https://{$LLM_FQDN}'})) &&
+			!header({'Sec-Fetch-Site': 'cross-site'}) && !header({'Sec-Fetch-Site': 'same-site'}) &&
+			((method('GET') && (path('/v1/models') ||
+				{http.request.uri.path}.matches('^/v1/videos/video_[A-Za-z0-9_=-]{1,1000}(/content)?$'))) ||
+				(method('POST') && path('/v1/responses', '/v1/chat/completions', '/v1/completions',
+					'/v1/audio/transcriptions', '/v1/audio/speech', '/v1/embeddings', '/v1/videos')))
+			CEL
+	}
+	handle @lan_inference {
+		request_header Authorization "Bearer {env.LITELLM_LAN_CATALOG_KEY}"
+		request_body {
+			max_size 32MB
+		}
+		import litellm_proxy
+	}
+	@lan_public_mcp {
+		remote_ip 192.168.10.0/24
+		path /mcp
+		method GET POST DELETE
+		header !Authorization
+		header !X-Litellm-Api-Key
+		header !Api-Key
+		header !X-Api-Key
+		header !X-Goog-Api-Key
+		header !Ocp-Apim-Subscription-Key
+		expression <<CEL
+			{http.request.uri.query} == '' &&
+			(!header({'Origin': '*'}) || header({'Origin': 'https://{$LLM_FQDN}'})) &&
+			!header({'Sec-Fetch-Site': 'cross-site'}) && !header({'Sec-Fetch-Site': 'same-site'})
+			CEL
+	}
+	handle @lan_public_mcp {
+		route {
+			request_header -X-Mcp-*
+			request_header X-Mcp-Servers context7,tilbudstrolden
+			request_header X-Litellm-Api-Key "Bearer {env.LITELLM_LAN_PUBLIC_MCP_KEY}"
+			request_body {
+				max_size 128KB
+			}
+			import litellm_proxy
+		}
+	}
+	handle {
+		import litellm_proxy
+	}
 	log {
 		output stdout
 		format filter {

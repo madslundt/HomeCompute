@@ -1,5 +1,8 @@
 # HomeCompute documentation guide
 
+For the 17 November live baseline, target topology and ranked fixes, see
+the [system map and optimization review](research/homecompute-system-map-and-optimization-2026-11-17.md).
+
 > **Hermes operations (2026-11-06):** the clean `hermes-personal` runtime has
 > verified owner Mattermost messaging, local inference, restricted browsing and
 > native restart behavior. See [dated evidence and remaining qualification gaps](hermes-runtime-validation-2026-11-06.md)
@@ -177,6 +180,8 @@ then reconcile the older note rather than silently carrying both conclusions.
 | [ADR-034](adr/034-craft-anything-toolbox.md) | Dedicated Home Core toolbox guest for Craft Anything, separate from OpenBot and Hermes Owner |
 | [ADR-035](adr/035-gateway-owned-chatgpt-subscription.md) | Explicit ChatGPT subscription routes through one gateway-owned OAuth identity with per-key model scopes |
 | [ADR-036](adr/036-share-lite-llm-mcp-catalog-across-harnesses.md) | Share the full configured LiteLLM MCP catalog with enrolled harnesses using separate client keys |
+| [ADR-038](adr/038-keyless-lan-model-catalog.md) | Keyless access to the full LiteLLM model catalog on the trusted Default LAN |
+| [ADR-039](adr/039-keyless-lan-public-mcp.md) | Keyless public documentation and retail offer lookup through LiteLLM on the Default LAN |
 | [ADR-037](adr/037-openbot-infrastructure-maintenance.md) | Isolate OpenBot infrastructure maintenance behind a dedicated server and scoped plan tools |
 
 ## Research and model evidence

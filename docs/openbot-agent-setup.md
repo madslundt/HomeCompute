@@ -1,11 +1,113 @@
 # OpenBot agent roster
 
-`config/openbot-agent-roster.json` is the HomeCompute record for the named
-agents and model choices on the OpenBot server `home-core`. It is a
-HomeCompute-owned manifest, not an OpenBot import format. OpenBot currently
-provides agent creation and model selection in its UI; no supported declarative
-roster import was verified. Apply and reconcile the manifest through
-`https://openbot.run/app` and review every changed profile against this file.
+`config/openbot-agent-roster.json` records the agent roles, model choices,
+display name and channel memberships for the OpenBot server hosted on
+`home-core`. Reconcile the existing objects by stable agent ID in the OpenBot
+client. Use Server settings → General for the display name. Home Core's SSH
+alias and deployment target use `home-core`.
+
+## Personalization and channels
+
+Use the existing **Hermes** profile with the stable roster ID `hermes-pilot`.
+Apply its role description in Agent settings and keep user-provided context as
+agent-scoped memories. Mark stable language, technical and collaboration
+preferences as essential. Keep the private source attachment outside Git and
+out of server-wide personality, shared files and channels. Use a curated
+summary of ordinary preferences on OpenBot. Sensitive family, work and
+financial records belong in the approved private runtime.
+
+In Agents, create or reuse the channels by name from the roster unless they are
+marked archived. Set the lead,
+members and instructions in each channel's settings. Enable isolated channel
+memory when available. Check all members and their model fallbacks before
+using a channel. Keep cloud specialists available for explicit, cleared briefs
+in their own conversations. Existing Product Owners and project channels keep
+their project scope. Membership does not enforce filesystem or tool isolation.
+
+Reopen the server and verify the display name, agent memory and each channel's
+lead and membership. In a fresh Hermes thread, ask a brief question about a
+saved preference with no tools or external action. For rollback, restore the
+previous display name and role description in place, remove the added memory
+entries and archive any newly created channels.
+
+### Engineering roster
+
+Archive the existing **Engineering** channel on the owner server using its
+**Delete channel** menu action, which retains it under **Deleted channels**. Hide
+**Engineer**, **Lead Engineer**, **QA**, and **UX Designer** if present.
+Keep their existing IDs and histories when hiding them. The standalone
+**Designer** handles UI flows, mockups, and graphics. Create it only when a
+matching profile is absent. Use OpenBot's ChatGPT (Codex) provider with
+`gpt-6.2-sol` at High effort for its image tool. Set access to **Ask first**
+with Computer Use and Local scripts disabled. Record its server ID and verify
+the image route with a synthetic asset before relying on it.
+Keep Atlas available for the HomeCompute and OpenBot update watchdog. Use
+Paseo and GitHub Projects for development work.
+
+Verify that **Household Projects** remains visible and Atlas retains its
+scheduled watchdog. If the engineering team is needed later, restore the
+agents from **Hidden** and restore the channel from **Deleted channels**.
+
+### Owner's everyday roster
+
+In the signed-in owner client, set the titles of Home Planner and Researcher
+from the roster. Pin Hermes, Home Planner and Researcher. Preserve their names
+and stable IDs, which identify them in channels and other settings. Set embedded
+Hermes's title and description from the roster to identify its OpenBot
+coordination and routines role. Rename its **Personal assistant** folder to
+**Coordination** for the unpinned view. Unpin Atlas. Its routines stay assigned.
+The owner uses standalone Hermes for personal planning and private memory.
+Leave the partner's server out of this workspace change.
+
+The embedded Hermes agent uses **Custom → HomeCompute ChatGPT subscription →
+ChatGPT Sol (latest)** (`chatgpt-sol-latest`) at High effort. Set this on the existing
+agent in **Agent settings → Brain**. The agent keeps the same OpenBot identity,
+saved OpenBot memories, and routines. Use public inputs or approved extracts
+in the Household Projects channel. Model changes affect new turns on the
+selected agent. Select **Hermes → automation-moe** at Extra high to roll back.
+Verify the selection in a fresh thread after reconnecting. Home Planner's
+composer shows `automation-moe` because it uses the local planning route.
+
+Append the corresponding paragraph to each specialist's existing Instructions
+once. Keep skill assignments, provider settings and live access permissions
+with the existing records.
+
+**Home Planner**
+
+> Help plan purchases, household maintenance and energy improvements. Lead with
+> a practical recommendation and the next decision. Verify current prices and
+> availability and cite the source. Learn explicit owner preferences about
+> household projects, budgets and comparison criteria. Ask when constraints are
+> unclear. Use Hermes Owner for private calendar, school records and personal
+> follow-through. Keep existing schedules and approvals with their owners.
+
+**Researcher**
+
+> Research public information with current primary sources. Give the conclusion
+> first, show the evidence and date where relevant, and distinguish observations
+> from inference. Learn explicit preferences about report format and comparison
+> criteria. Use the public brief supplied in this conversation and route private
+> context questions to Hermes Owner.
+
+Hide the Daythread and PodWave Product Owners from the owner roster. Verify
+that each manual Ready-work workflow still references its original agent ID.
+Restore them from the Hidden section if needed in the roster again. The Home
+Assistant Product Owner was deleted with the owner's approval after a backup
+and dependency check. If reconciling a restored instance, confirm the exact
+record, verify a fresh backup and inspect workflow, routine, channel, queue and
+messaging references before repeating that deletion.
+
+Verify the two titles in the owner sidebar and ask each specialist to recall
+an existing role preference in a fresh conversation. Turning off a pin or
+restoring a hidden agent reverses that sidebar change.
+
+On **Mads home-core**, use **Hide agent** for **Sol Orchestrator**
+(`agent-a6863622-f5ec-46ed-a202-daf58bb3433d`) once its chats are idle and
+it has no workflow, routine, or channel assignments. This retires the
+standalone ACP profile from the active roster and keeps its chat history
+available under **Hidden**. To restore it, show the same profile from that
+section. Atlas and Researcher can already use `chatgpt-sol-latest` through
+LiteLLM.
 
 ## Model policy
 
@@ -17,8 +119,8 @@ roster import was verified. Apply and reconcile the manifest through
 - Omit a provider API key for this LAN endpoint. The Caddy gateway injects its
   restricted network-inference key. Keep TLS verification enabled and ensure
   the OpenBot runtime trusts Home Core's private Caddy CA.
-- Every local `automation-moe` assignment uses OpenBot's **Hermes** provider
-  with the `custom` / `automation-moe` model and **Extra high** effort. The
+- Local Hermes `automation-moe` selections use the `custom` model with
+  **Extra high** effort. The
   Hermes provider exposes Extra high and maps it to the local route's `xhigh`;
   the standard Custom provider only exposes Low, Medium, and High. The local
   endpoint defaults to `xhigh` when effort is omitted and rejects High. The
@@ -41,6 +143,28 @@ roster import was verified. Apply and reconcile the manifest through
 - Credentials are held by OpenBot/provider configuration and are not part of
   this manifest.
 
+### LiteLLM fallback ownership
+
+Keep Atlas on the HomeCompute ChatGPT subscription provider with
+`chatgpt-sol-latest` at High and one **Home AI (local)** `automation-moe`
+backup. Set **Ask before switching** in Atlas's backup settings. Confirm the
+primary and the single backup in the signed-in owner client after changes.
+
+The HomeCompute [managed model routing runbook](https://github.com/madslundt/HomeCompute/blob/master/deploy/control-plane/agent-routing.md)
+describes the dedicated LiteLLM credentials and automatic fallback for role
+aliases. The `agent-researcher` alias uses Sol High followed by Astra High.
+Enroll OpenBot Researcher with its own model-only connection and test a fresh
+public or synthetic turn before replacing its existing direct alias. Clear
+OpenBot's backup list when adopting a managed alias so LiteLLM owns retries.
+Check that both clients can complete text and tool turns before moving a
+specialist that uses tools. Keep household and messaging routes private. The
+`local-only` alias currently has one local deployment.
+
+Designer uses the native ChatGPT provider for image generation and processes
+the output in its workspace. Qualify image generation, attachments and
+editing on any replacement integration before switching. LiteLLM's managed
+`agent-designer` alias is a text route.
+
 ## Role selection
 
 The OpenBot roster has nine roles: **Atlas** coordinates work, **Lead
@@ -50,18 +174,17 @@ debugs, **Home Planner** handles household projects, maintenance and energy,
 information structure, accessibility, and usability checks, **UI / Visual
 Designer** develops interface hierarchy, typography, color, component styling,
 and responsive visual specifications, **QA** performs independent acceptance
-review, and **Hermes (OpenBot Pilot)** remains the existing embedded Hermes
-trial.
+review, and **Hermes** provides local personal assistance from the existing
+embedded profile.
 
-Use the existing separate **Hermes owner** agent for day-to-day Aula, household
-and Home Assistant questions. It runs in `hermes-personal-v23` with the local
+Use the existing separate **Hermes owner** agent for private Aula and
+Home Assistant questions. It runs in `hermes-personal-v23` with the local
 `automation-moe` model at xhigh, the `day-plan` and `homecompute-household`
 skills, and its own `hermes-owner` HomeCompute MCP credential. Its verified
 tool surface includes Aula reads, calendar and task tools, Home Assistant status
 and bounded proposals; Home Assistant execution still uses its separate review
 path. n8n remains the workflow engine; Hermes has no direct n8n administrator
-grant. This is the right daily role;
-creating a duplicate OpenBot agent would not add those integrations.
+grant. Those private integrations stay with the owner runtime.
 
 The 2026-11-10 audit found `context7` in the server MCP list. The Marketplace
 showed GitHub and Context7 among connected apps. Per-agent grants and the exact
@@ -94,11 +217,9 @@ direction into polished and implementation-ready interface styling. QA handles
 independent acceptance review, edge cases and reproducible bug reports.
 Researcher can provide public market and competitor research; keep private user
 research in an approved isolated lane. The UX Designer entry retains the
-existing Designer server ID. UI / Visual Designer is a planned addition with no
-server ID yet; create it through the supported OpenBot UI and record its ID
-before treating it as active. Both roles use the local Home AI route and add no
-provider, tool, schedule or action integration. Keep their tasks to public or
-synthetic material until isolation is qualified.
+existing Designer server ID. Use the active UI / Visual Designer profile whose
+server ID is recorded in the roster. Both roles use the local Home AI route.
+Keep their tasks to public or synthetic material until isolation is qualified.
 
 OpenBot's Hermes provider runs its own Hermes CLI inside the
 `homecompute-openbot` container. The CLI observed there is v0.22.7. Configure
@@ -146,6 +267,14 @@ access-mode limitation](https://github.com/nightly-labs/openbot/issues/715).
 
 ## Current live evidence
 
+On 2026-11-20, the signed-in client confirmed the **Mads home-core** display
+name, the original Hermes profile with agent-scoped memories, and both channel
+leads, memberships and isolated memory settings. A fresh Hermes thread recalled
+language, currency and answer preferences using the local `automation-moe`
+route. Hermes showed an ask-first backup on Home AI (local) and retained its
+existing Full access and All files settings. Use the separate owner runtime for
+sensitive records.
+
 On 2026-11-12, Brave showed OpenBot connected to `home-core`. Researcher uses
 ChatGPT / `GPT-6.1-Sol` / High, and Lead Engineer uses ChatGPT / `GPT-6-Luna` /
 High. Atlas, Engineer, Home Planner, Designer, QA, and Hermes (OpenBot Pilot)
@@ -156,11 +285,8 @@ prompt returned correctly through the Extra high local route.
 The following assignment table is a historical 2026-11-10 snapshot, not the
 current target roster:
 
-The source target now splits the existing Designer role into UX Designer and
-UI / Visual Designer. This is a desired-state change only: the live OpenBot
-profile still has the historical Designer name until it is reconciled through
-the UI. The UX Designer keeps the existing stable ID and history; the planned
-UI / Visual Designer has no server ID until created.
+The live roster includes **UX Designer** on the preserved Designer ID and
+**UI / Visual Designer** on its own ID.
 
 On 2026-11-10, the guest status command reported `home-core` online on OpenBot
 **0.66.0**. The first database audit found five agents; Designer and QA were

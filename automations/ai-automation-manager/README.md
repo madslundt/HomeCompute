@@ -39,6 +39,9 @@ The internal URL is `https://automations.home.arpa`. The
 Compose service joins the existing control-plane clients network and the
 automation bridge at `172.28.201.5`; the firewall allows that address to reach
 only the Home Assistant HTTP Inbox webhook. It has no published container port.
+On the automation bridge, only n8n at `172.28.201.2` is allowed to connect to
+the manager on TCP 8080. A healthy container can still report connection
+refusals in n8n if this rule is absent or follows the private-network reject.
 SQLite state is stored in `/srv/state/automation/ai-automation-manager`.
 The Home LAN DNS A record points `automations.home.arpa` to `192.168.30.122`;
 its source declaration is `config/ai-automation-manager-dns.json` and it must

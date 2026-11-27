@@ -160,7 +160,7 @@ router_settings:
 # LiteLLM's database and are assigned to each virtual key or team in the UI.
 mcp_servers:
   context7:
-    url: https://mcp.context7.com/mcp?client=claude-code-plugin
+    url: https://mcp.context7.com/mcp
     transport: http
     description: Public library documentation lookup from Context7
     allow_all_keys: false

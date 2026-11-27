@@ -19,7 +19,7 @@ DEFAULT_DENY = (ROOT / "scripts/setup-litellm-mcp-default-deny.py").read_text()
 class LiteLLMMCPGatewayTests(unittest.TestCase):
     def test_reviewed_local_and_hosted_mcp_servers_are_registered(self) -> None:
         self.assertRegex(CONFIG, r"(?ms)^mcp_servers:\s*\n\s+context7:")
-        self.assertIn("url: https://mcp.context7.com/mcp", CONFIG)
+        self.assertRegex(CONFIG, r"(?m)^    url: https://mcp\.context7\.com/mcp$")
         self.assertIn("url: http://n8n:5678/mcp-server/http", CONFIG)
         self.assertEqual(CONFIG.count("url: https://homecompute-capabilities.home.arpa:19445/mcp"), 4)
         self.assertIn("url: http://aula-mcp:7878/mcp", CONFIG)
@@ -97,6 +97,21 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("-s 172.28.212.2/32 -d 172.28.212.3/32 -p tcp --dport 7878", NETWORK)
         self.assertIn("-s 172.28.212.2/32 -d 172.28.212.4/32 -p tcp --dport 8000", NETWORK)
         self.assertIn("-j REJECT", NETWORK)
+
+    def test_keyless_lan_branch_is_scoped_to_public_mcp(self) -> None:
+        matcher = CADDY.split("@lan_public_mcp {", 1)[1].split("handle @lan_public_mcp {", 1)[0]
+        self.assertIn("remote_ip 192.168.10.0/24", matcher)
+        self.assertRegex(matcher, r"(?m)^\s*path /mcp$")
+        self.assertIn("header !Authorization", matcher)
+        self.assertIn("header !X-Litellm-Api-Key", matcher)
+        self.assertIn("{http.request.uri.query} == ''", matcher)
+        self.assertIn("header({'Origin': 'https://{$LLM_FQDN}'})", matcher)
+        branch = CADDY.split("handle @lan_public_mcp {", 1)[1].split("\n\thandle {", 1)[0]
+        self.assertLess(branch.index("request_header -X-Mcp-*"),
+                        branch.index("request_header X-Mcp-Servers context7,tilbudstrolden"))
+        self.assertIn("request_header X-Litellm-Api-Key \"Bearer {env.LITELLM_LAN_PUBLIC_MCP_KEY}\"", branch)
+        entrypoint = (ROOT / "deploy/control-plane/caddy-entrypoint.sh").read_text()
+        self.assertIn('cat /data/lan-public-mcp-key', entrypoint)
 
     def test_existing_unscoped_keys_are_denied_before_caddy_starts(self) -> None:
         self.assertIn("/key/list", DEFAULT_DENY)
