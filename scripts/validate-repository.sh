@@ -125,7 +125,7 @@ python3 "$REPO_ROOT/tests/paperclip-deployment-test.py"
 python3 "$REPO_ROOT/tests/paseo-github-projects-test.py"
 python3 "$REPO_ROOT/tests/paseo-configuration-test.py"
 docker run --rm --network none -v "$REPO_ROOT:/repo:ro" \
-  node:24-bookworm@sha256:aca79828f8a4afc627f189387c965625bcc419233946210a3b9522d90a59b5c6 \
+  node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 \
   node --test /repo/tests/paseo-inference-test.mjs
 python3 "$REPO_ROOT/tests/orca-retirement-test.py"
 python3 "$REPO_ROOT/tests/podwave-deployment-test.py"
@@ -768,7 +768,7 @@ LITELLM_IMAGE=example.invalid/litellm@sha256:00000000000000000000000000000000000
 POSTGRES_IMAGE=example.invalid/postgres@sha256:0000000000000000000000000000000000000000000000000000000000000000
 SPEECH_PROXY_IMAGE=example.invalid/python@sha256:0000000000000000000000000000000000000000000000000000000000000000
 PLAPRE_OPENAI_TTS_IMAGE=homecompute/plapre-openai-tts:validate
-AUTOMATION_BACKUP_IMAGE=ghcr.io/ggml-org/llama.cpp:server@sha256:b74a168a10b13129ce8973582a5c699fadecde45945a8b8b004b79e34f4ff1ab
+AUTOMATION_BACKUP_IMAGE=ghcr.io/ggml-org/llama.cpp:server@sha256:472fde764c6c0d48d76f6563aeef68fedb7bb3514b2e2b5b71997cae26412ccb
 AUTOMATION_BACKUP_STATE_ROOT=/srv/state/automation-backup
 AUTOMATION_BACKUP_THREADS=8
 AUTOMATION_BACKUP_BATCH_THREADS=10
