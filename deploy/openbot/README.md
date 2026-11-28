@@ -5,10 +5,10 @@ OpenBot's hosted account, Signal, and TURN services. The container publishes
 no ports and has no bundled web client;
 after sign-in, use the desktop/iPhone app or `https://openbot.run/app`.
 
-The Compose project pins the OpenBot 0.73.0 release by digest. The systemd
-unit pulls the pinned image before each service start, and the health check
-verifies the running containers against the pin. Its upstream seccomp profile is tracked here and was checked
-against SHA-256 `665289e6a1c41045f55166d0b01993c929f71df78e3a3b264f3252bb8e0b3d9e`.
+Both Compose projects pin the [OpenBot 0.81.1 release](https://github.com/nightly-labs/openbot/releases/tag/v0.81.1)
+by its OCI index digest and select Linux AMD64. Each systemd unit pulls the
+pinned image before startup, and its health check verifies the running image.
+The release ships the existing seccomp profile with SHA-256 `665289e6a1c41045f55166d0b01993c929f71df78e3a3b264f3252bb8e0b3d9e`.
 The guest installer verifies the Ubuntu 24.04 `docker-compose-v2` package
 version and `.deb` SHA-256 from `config/openbot-install.json` before installing
 it, then checks the reported Compose CLI version.
@@ -227,6 +227,22 @@ VM backup utility. Verify a fresh encrypted VM backup in the active NAS
 repository. If a new snapshot is needed, use
 `backup-openbot-agents-vm.py backup --revision FULL_SHA --acknowledge-guest-pause`
 in the approved maintenance window.
+
+When Home Core lacks space for a second VM disk, choose `--no-local-copy`. It
+keeps the agents VM stopped while Restic reads the shutdown-consistent disk and
+writes it to the encrypted NAS repository. Run the backup in a systemd job
+with a bounded maintenance window and time for the guest to restart on cleanup:
+
+```bash
+sudo systemd-run --wait --collect --property=RuntimeMaxSec=35min \
+  --property=TimeoutStopSec=5min --property=KillMode=mixed \
+  python3 /srv/homecompute/releases/FULL_SHA/scripts/backup-openbot-agents-vm.py \
+  backup --revision FULL_SHA --acknowledge-guest-pause --no-local-copy
+```
+
+The root-only staging directory and VM disk must share a filesystem. The backup
+validates the stopped qcow2 before uploading, removes the temporary hard link,
+and resumes the VM before publishing the verified snapshot receipt.
 
 From the same clean published workstation checkout, first switch the guest
 to the team-only release:
