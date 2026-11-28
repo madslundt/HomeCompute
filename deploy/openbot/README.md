@@ -228,6 +228,22 @@ repository. If a new snapshot is needed, use
 `backup-openbot-agents-vm.py backup --revision FULL_SHA --acknowledge-guest-pause`
 in the approved maintenance window.
 
+When Home Core lacks space for a second VM disk, choose `--no-local-copy`. It
+keeps the agents VM stopped while Restic reads the shutdown-consistent disk and
+writes it to the encrypted NAS repository. Run the backup in a systemd job
+with a bounded maintenance window and time for the guest to restart on cleanup:
+
+```bash
+sudo systemd-run --wait --collect --property=RuntimeMaxSec=35min \
+  --property=TimeoutStopSec=5min --property=KillMode=mixed \
+  python3 /srv/homecompute/releases/FULL_SHA/scripts/backup-openbot-agents-vm.py \
+  backup --revision FULL_SHA --acknowledge-guest-pause --no-local-copy
+```
+
+The root-only staging directory and VM disk must share a filesystem. The backup
+validates the stopped qcow2 before uploading, removes the temporary hard link,
+and resumes the VM before publishing the verified snapshot receipt.
+
 From the same clean published workstation checkout, first switch the guest
 to the team-only release:
 

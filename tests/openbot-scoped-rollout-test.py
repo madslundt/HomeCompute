@@ -120,6 +120,57 @@ class BackupTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'does not match'):
             backup.verify_owner_snapshot(nas, value)
 
+    def test_direct_capture_resumes_and_unlinks_on_success_or_error(self):
+        for result in ('success', 'upload failed', 'disk changed'):
+            with self.subTest(result=result), tempfile.TemporaryDirectory() as work:
+                root = Path(work)
+                disk = root / 'agents.qcow2'
+                disk.write_bytes(b'disk fixture')
+                seed = root / 'source.iso'
+                seed.write_bytes(b'seed fixture')
+                stage = root / 'stage'
+                stage.mkdir()
+                link = stage / disk.name
+                guest_active = True
+
+                def control(*args):
+                    nonlocal guest_active
+                    self.assertEqual((args[0], args[2]), ('systemctl', backup.UNIT))
+                    guest_active = args[1] == 'start'
+                    if guest_active:
+                        self.assertFalse(link.exists())
+
+                def validate(directory, size, captured_at, qemu_img):
+                    self.assertFalse(guest_active)
+                    self.assertEqual(link.stat().st_ino, disk.stat().st_ino)
+                    self.assertEqual((directory / 'seed.iso').read_bytes(), seed.read_bytes())
+                    return {'disk_bytes': size, 'captured_at': captured_at}
+
+                def transfer():
+                    with backup.capture_in_place(stage, seed) as metadata:
+                        self.assertFalse(guest_active)
+                        self.assertEqual(metadata['disk_bytes'], disk.stat().st_size)
+                        if result == 'upload failed':
+                            raise OSError('upload failed')
+                        if result == 'disk changed':
+                            disk.write_bytes(b'an unexpected write')
+
+                with (patch.object(backup, 'DISK', disk),
+                      patch.object(backup, 'live_qemu_img', return_value='qemu-img'),
+                      patch.object(backup, 'validate_capture', side_effect=validate),
+                      patch.object(backup, 'stopped', side_effect=lambda: not guest_active),
+                      patch.object(backup, 'command', side_effect=control),
+                      patch.object(backup.core, 'command', return_value='active')):
+                    if result == 'success':
+                        transfer()
+                    else:
+                        error = OSError if result == 'upload failed' else ValueError
+                        with self.assertRaisesRegex(error, result):
+                            transfer()
+                self.assertTrue(guest_active)
+                self.assertTrue(disk.is_file())
+                self.assertEqual(disk.stat().st_nlink, 1)
+
     def run_backup_with_sync(self, timer_state, sync_states, *, upload_error=None, drain_stuck=False):
         with tempfile.TemporaryDirectory() as work, ExitStack() as mocked:
             state = Path(work) / 'state'

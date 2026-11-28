@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -71,12 +71,14 @@ def command(*args, timeout=120):
     subprocess.run(args, check=True, timeout=timeout, stdout=subprocess.DEVNULL)
 
 
-def capture(directory, seed):
+def managed_disk():
     info = DISK.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size <= 0 or info.st_mode & 0o022:
         raise ValueError('Expected the managed agents qcow2 disk')
-    if shutil.disk_usage(directory).free < info.st_size + 2 * 1024**3:
-        raise ValueError('Insufficient space for the private staged VM copy')
+    return info
+
+
+def live_qemu_img():
     if core.command('systemctl', 'is-active', UNIT) != 'active':
         raise ValueError('Expected the agents VM to be active before the attended pause')
     pid = core.command('systemctl', 'show', UNIT, '-p', 'MainPID', '--value')
@@ -90,14 +92,16 @@ def capture(directory, seed):
     tool_info = qemu_img.stat()
     if not stat.S_ISREG(tool_info.st_mode) or tool_info.st_uid != 0 or tool_info.st_mode & 0o222:
         raise ValueError('Expected immutable qemu-img from the active VM package')
+    return qemu_img
+
+
+@contextmanager
+def pause_guest():
     try:
         command('systemctl', 'stop', UNIT)
         if not stopped():
             raise ValueError('Agents VM did not stop completely')
-        captured_at = datetime.now(timezone.utc).isoformat()
-        disk_size = DISK.stat().st_size
-        command('cp', '--sparse=always', '--', str(DISK), str(directory / DISK.name), timeout=900)
-        shutil.copyfile(seed, directory / 'seed.iso')
+        yield datetime.now(timezone.utc).isoformat()
     finally:
         # Finish resuming the guest even if a second stop signal arrives.
         previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -107,16 +111,60 @@ def capture(directory, seed):
                 raise ValueError('Agents VM did not resume')
         finally:
             signal.signal(signal.SIGTERM, previous)
-    if (directory / DISK.name).stat().st_size != disk_size:
+
+
+def validate_capture(directory, disk_size, captured_at, qemu_img):
+    disk = directory / DISK.name
+    if disk.stat().st_size != disk_size:
         raise ValueError('Staged VM disk size differs from the captured disk')
-    copied = directory / DISK.name
     image = json.loads(subprocess.check_output(
-        [str(qemu_img), 'info', '--output=json', str(copied)], timeout=30))
-    if image.get('format') != 'qcow2' or 'backing-filename' in image or 'data-file' in image.get('format-specific', {}).get('data', {}):
+        [str(qemu_img), 'info', '--output=json', str(disk)], timeout=30))
+    if (image.get('format') != 'qcow2' or 'backing-filename' in image
+            or 'data-file' in image.get('format-specific', {}).get('data', {})):
         raise ValueError('Expected a self-contained qcow2 copy')
-    command(str(qemu_img), 'check', '-q', str(copied), timeout=900)
-    return {'captured_at': captured_at,
-            'disk_bytes': disk_size, 'seed_sha256': hashlib.sha256(seed.read_bytes()).hexdigest()}
+    command(str(qemu_img), 'check', '-q', str(disk), timeout=900)
+    return {'captured_at': captured_at, 'disk_bytes': disk_size,
+            'seed_sha256': hashlib.sha256((directory / 'seed.iso').read_bytes()).hexdigest()}
+
+
+def capture(directory, seed):
+    info = managed_disk()
+    if shutil.disk_usage(directory).free < info.st_size + 2 * 1024**3:
+        raise ValueError('Insufficient space for the private staged VM copy')
+    qemu_img = live_qemu_img()
+    with pause_guest() as captured_at:
+        disk_size = DISK.stat().st_size
+        command('cp', '--sparse=always', '--', str(DISK), str(directory / DISK.name), timeout=900)
+        shutil.copyfile(seed, directory / 'seed.iso')
+    return validate_capture(directory, disk_size, captured_at, qemu_img)
+
+
+def disk_identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@contextmanager
+def capture_in_place(directory, seed):
+    info = managed_disk()
+    if directory.stat().st_dev != info.st_dev:
+        raise ValueError('Direct VM backup requires the private staging directory on the disk filesystem')
+    qemu_img = live_qemu_img()
+    disk = directory / DISK.name
+    with pause_guest() as captured_at:
+        stopped_info = managed_disk()
+        if (stopped_info.st_dev, stopped_info.st_ino) != (info.st_dev, info.st_ino):
+            raise ValueError('Managed VM disk was replaced during shutdown')
+        os.link(DISK, disk, follow_symlinks=False)
+        try:
+            staged = disk.lstat()
+            if not stat.S_ISREG(staged.st_mode) or (staged.st_dev, staged.st_ino) != (info.st_dev, info.st_ino):
+                raise ValueError('Direct VM backup link does not identify the stopped disk')
+            shutil.copyfile(seed, directory / 'seed.iso')
+            yield validate_capture(directory, staged.st_size, captured_at, qemu_img)
+            if not stopped() or disk_identity(DISK.lstat()) != disk_identity(staged):
+                raise ValueError('VM disk changed during direct backup')
+        finally:
+            disk.unlink()
 
 
 def verify_snapshot(nas, value):
@@ -196,22 +244,23 @@ def pause_context_sync():
                 signal.signal(signal.SIGTERM, previous)
 
 
-def backup(nas):
+def backup(nas, *, direct=False):
     STATE.mkdir(mode=0o700, exist_ok=True)
     nas.root_directory(STATE)
     seed = load(ROOT / 'scripts/application-recovery.py').agents_seed()
     with pause_context_sync(), tempfile.TemporaryDirectory(prefix='agents-vm-', dir=STATE) as work:
         directory = Path(work)
-        metadata = capture(directory, seed)
-        manifest = directory / 'manifest.json'
-        manifest.write_text(json.dumps(metadata, sort_keys=True) + '\n')
-        nas.require_mount(nas.load_configuration(nas.CONFIG, mount_only=True))
-        records = [json.loads(line) for line in nas.restic(
-            ['backup', '--json', '--tag', TAG, '--', str(directory)], repository=REPOSITORY).splitlines()]
-        summaries = [row['snapshot_id'] for row in records if row.get('message_type') == 'summary']
-        if len(summaries) != 1:
-            raise ValueError('Restic did not confirm one completed scoped backup')
-        value = {**metadata, 'snapshot': summaries[0], 'directory': str(directory)}
+        captured = capture_in_place(directory, seed) if direct else nullcontext(capture(directory, seed))
+        with captured as metadata:
+            manifest = directory / 'manifest.json'
+            manifest.write_text(json.dumps(metadata, sort_keys=True) + '\n')
+            nas.require_mount(nas.load_configuration(nas.CONFIG, mount_only=True))
+            records = [json.loads(line) for line in nas.restic(
+                ['backup', '--json', '--tag', TAG, '--', str(directory)], repository=REPOSITORY).splitlines()]
+            summaries = [row['snapshot_id'] for row in records if row.get('message_type') == 'summary']
+            if len(summaries) != 1:
+                raise ValueError('Restic did not confirm one completed scoped backup')
+            value = {**metadata, 'snapshot': summaries[0], 'directory': str(directory)}
         verify_snapshot(nas, value)
         temporary = directory / '.receipt'
         temporary.write_text(json.dumps(value, sort_keys=True) + '\n')
@@ -227,7 +276,11 @@ def main():
     parser.add_argument('operation', choices=('backup', 'verify', 'verify-owner'))
     parser.add_argument('--revision', required=True)
     parser.add_argument('--acknowledge-guest-pause', action='store_true')
+    parser.add_argument('--no-local-copy', action='store_true',
+                        help='Keep the guest stopped through the encrypted upload and avoid a second disk copy')
     args = parser.parse_args()
+    if args.no_local_copy and args.operation != 'backup':
+        parser.error('--no-local-copy applies only to backup')
     if args.operation == 'backup' and not args.acknowledge_guest_pause:
         parser.error('Backup requires explicit acknowledgement of the agents VM pause')
     try:
@@ -238,7 +291,7 @@ def main():
             signal.signal(signal.SIGTERM, interrupted)
             with core.LOCK.open('r+') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                backup(nas)
+                backup(nas, direct=args.no_local_copy)
         elif args.operation == 'verify-owner':
             verify_owner_snapshot(nas, json.loads(core.protected(OWNER_RECEIPT, private=True)))
         else:
