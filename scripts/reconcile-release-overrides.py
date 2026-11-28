@@ -21,6 +21,7 @@ MATTERMOST_ENV = Path('/srv/state/mattermost/runtime.env')
 TARGETS = {
     'homecompute-automation-n8n-1': ('config/automation.env.example', 'N8N_IMAGE'),
     'homecompute-homepage-homepage-1': ('config/homepage.env.example', 'HOMEPAGE_IMAGE'),
+    'homecompute-immich-redis-1': ('config/immich.env.example', 'IMMICH_VALKEY_IMAGE'),
     'homecompute-mattermost-mattermost-1': ('config/mattermost.env.example', 'MATTERMOST_IMAGE'),
     'home-core-piper-tts': ('config/piper-tts.env.example', 'PIPER_IMAGE'),
 }
@@ -101,7 +102,13 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0):
         records[identity] = record
         markers.append({'path': str(path), 'archive': 'docker/' + path.name})
 
-    for name, (env_path, key) in TARGETS.items():
+    homepage_config = homepage / 'active-config.json'
+    targets = {record['container'] for record in records.values()}
+    homepage_overridden = homepage_config.exists() or homepage_config.is_symlink()
+    if homepage_overridden:
+        targets.add('homecompute-homepage-homepage-1')
+    for name in sorted(targets):
+        env_path, key = TARGETS[name]
         values = [line.split('=', 1)[1] for line in read(source / env_path).decode().splitlines() if line.startswith(key + '=')]
         if len(values) != 1 or not re.fullmatch(r'[^\s]+@sha256:[a-f0-9]{64}', values[0]):
             raise ValueError('one immutable source image required')
@@ -125,11 +132,10 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0):
                     raise ValueError('superseded marker must lead to the exact live image')
                 current = successors[0]['candidate_image']
 
-    path = homepage / 'active-config.json'
-    if path.exists() or path.is_symlink():
+    if homepage_overridden:
         expected = {'services': {'homepage': {'volumes': [{'type': 'bind', 'source': str(homepage / 'services.yaml'),
                     'target': '/app/config/services.yaml', 'read_only': True}]}}}
-        if json.loads(read(path)) != expected:
+        if json.loads(read(homepage_config)) != expected:
             raise ValueError('unknown Homepage override refused')
         if read(homepage / 'services.yaml') != read(source / 'deploy/homepage/config/services.yaml'):
             raise ValueError('Homepage configuration must already match published source')
@@ -137,18 +143,19 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0):
         if not any(m['Type'] == 'bind' and m['Source'] == str(homepage / 'services.yaml')
                    and m['Destination'] == '/app/config/services.yaml' and not m['RW'] for m in mounts):
             raise ValueError('exact read-only Homepage override mount required')
-        markers.append({'path': str(path), 'archive': 'homepage/' + path.name})
+        markers.append({'path': str(homepage_config), 'archive': 'homepage/' + homepage_config.name})
     if (homepage / 'active-image.json').exists() or (homepage / 'active-image.json').is_symlink():
         raise ValueError('separate approved Homepage image override requires review')
-    runtime = read(MATTERMOST_ENV)
-    pin = containers['homecompute-mattermost-mattermost-1']['source_image']
-    old, projected = image_environment(runtime, pin)
     update = None
-    if projected != runtime:
-        old_image = inspector('image', old)['Id']
-        if not any(r['container'] == 'homecompute-mattermost-mattermost-1' and r['old']['Image'] == old_image for r in records.values()):
-            raise ValueError('Mattermost runtime image differs from retained maintenance baseline')
-        update = {'path': str(MATTERMOST_ENV), 'image': pin, 'sha256': digest(projected)}
+    if 'homecompute-mattermost-mattermost-1' in targets:
+        runtime = read(MATTERMOST_ENV)
+        pin = containers['homecompute-mattermost-mattermost-1']['source_image']
+        old, projected = image_environment(runtime, pin)
+        if projected != runtime:
+            old_image = inspector('image', old)['Id']
+            if not any(r['container'] == 'homecompute-mattermost-mattermost-1' and r['old']['Image'] == old_image for r in records.values()):
+                raise ValueError('Mattermost runtime image differs from retained maintenance baseline')
+            update = {'path': str(MATTERMOST_ENV), 'image': pin, 'sha256': digest(projected)}
     result = {'schema_version': 1, 'source': str(source), 'inputs': inputs, 'containers': containers,
               'markers': markers, 'runtime_update': update}
     result['plan_sha256'] = digest(canonical(result))

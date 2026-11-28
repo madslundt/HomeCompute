@@ -1,4 +1,4 @@
-FROM node:24-bookworm@sha256:aca79828f8a4afc627f189387c965625bcc419233946210a3b9522d90a59b5c6 AS hermes
+FROM node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS hermes
 
 # Use the same pinned Hermes source and Python as the managed HomeCompute release.
 ADD --checksum=sha256:0250ce85c071ebceefc5b9d1b58a7a52f71d2849a6ef1d0a70af07d108ef08dc https://codeload.github.com/NousResearch/hermes-agent/tar.gz/2bd378ed1b8d6bf2192cb26e0a55ff3091e6bd19 /tmp/hermes.tar.gz
@@ -18,7 +18,7 @@ RUN mkdir python-runtime \
     && chmod -R a+rX .venv python-runtime \
     && rm -rf tests website .github
 
-FROM ghcr.io/getpaseo/paseo:0.17.4@sha256:58c4a16ba787a3e77b84fa5d82250ecf143c23fc8a869ca701bb17ce7c92a6ce
+FROM ghcr.io/getpaseo/paseo:0.18.1@sha256:e9f76774d008f3eed51c08e4fc16905874031735e7cf527cc013b3ec4dc529f7
 
 RUN set -eux; \
     cd /tmp; \

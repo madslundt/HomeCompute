@@ -60,8 +60,9 @@ class HomeCoreAutomationBackupTest(unittest.TestCase):
         self.assertEqual(
             service["image"],
             "ghcr.io/ggml-org/llama.cpp:server@sha256:"
-            "f8f71e3be397e868cdddfb9c404e3a263d9697f82fd7205f4737ac981feea4b8",
+            "472fde764c6c0d48d76f6563aeef68fedb7bb3514b2e2b5b71997cae26412ccb",
         )
+        self.assertIn(f'IMAGE={service["image"]}', SCRIPT.read_text(encoding="utf-8").splitlines())
         command = service["command"]
         joined = " ".join(command)
         self.assertIn("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", joined)

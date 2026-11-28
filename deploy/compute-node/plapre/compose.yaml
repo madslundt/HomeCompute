@@ -143,7 +143,7 @@ services:
 
   # Only raw model HTTP crosses the host boundary; no Wyoming on Spark.
   plapre-http:
-    image: python:3.12.15-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258
+    image: python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
     restart: unless-stopped
     init: true
     user: "65532:65532"

@@ -18,7 +18,7 @@ MODEL_REPO=unsloth/Qwen3.6-35B-A3B-GGUF
 MODEL_REVISION=a483e9e6cbd595906af30beda3187c2663a1118c
 MODEL_SIZE=22134528992
 MODEL_SHA256=ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61
-IMAGE=ghcr.io/ggml-org/llama.cpp:server@sha256:b74a168a10b13129ce8973582a5c699fadecde45945a8b8b004b79e34f4ff1ab
+IMAGE=ghcr.io/ggml-org/llama.cpp:server@sha256:472fde764c6c0d48d76f6563aeef68fedb7bb3514b2e2b5b71997cae26412ccb
 COMMAND="${1:-help}"
 
 usage() {

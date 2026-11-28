@@ -236,7 +236,9 @@ with a bounded maintenance window and time for the guest to restart on cleanup:
 ```bash
 sudo systemd-run --wait --collect --property=RuntimeMaxSec=35min \
   --property=TimeoutStopSec=5min --property=KillMode=mixed \
-  python3 /srv/homecompute/releases/FULL_SHA/scripts/backup-openbot-agents-vm.py \
+  --setenv=PATH=/run/current-system/sw/bin \
+  /run/current-system/sw/bin/python3 \
+  /srv/homecompute/releases/FULL_SHA/scripts/backup-openbot-agents-vm.py \
   backup --revision FULL_SHA --acknowledge-guest-pause --no-local-copy
 ```
 
