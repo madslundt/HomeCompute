@@ -545,6 +545,10 @@ and mode `0440`; the fixed group ID is passed to the non-root LiteLLM container.
 Use fixed semantic-version tags plus reviewed manifest digests. The validator
 allow-lists Docker Official Caddy/PostgreSQL repositories and LiteLLM's signed
 GHCR non-root repository; moving `latest` or `main-stable` tags are rejected.
+LiteLLM 1.110.4 is the latest version published in the approved non-root
+repository. LiteLLM 1.111.0 consolidates its distribution into a different
+image. Requalify its entrypoint, runtime user, secret access, and authenticated
+model and MCP routes before selecting that image.
 The deployment manifest records the rendered Compose hash, every mounted
 artifact hash, runtime versions, requested image references, and actual
 container image IDs.

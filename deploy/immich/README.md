@@ -13,5 +13,6 @@ host path is an independent setting for a future NAS mount. See
 [`docs/immich.md`](../../docs/immich.md) for provisioning, backup, migration,
 restore, and operator procedures.
 
-The pinned v3.2.4 image digests match Linux x86_64. Image upgrades require a
-reviewed digest update and a database backup before deployment.
+The server and machine-learning services move together to v3.4.2. The pinned
+OCI indexes include Linux AMD64. Valkey 9.2.1 records the existing maintained
+image. Take a database backup before deploying the Immich application images.

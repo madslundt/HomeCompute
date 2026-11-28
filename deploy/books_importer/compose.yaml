@@ -18,7 +18,7 @@ services:
       PUID: "0"
       PGID: "0"
       TZ: Europe/Copenhagen
-      DOCKER_MODS: linuxserver/mods:universal-calibre@sha256:ceae75f021e73a049fcea41777dc8b1f2adeb5da10d2749caca12ca290293cce
+      DOCKER_MODS: linuxserver/mods:universal-calibre@sha256:e249f43e8ba789d92e7d4abc2d00982ab94a0fb5c326fe7139f10d8601fd3edc
     volumes:
       - /srv/state/books_importer/cwa_config:/config
       - /srv/state/books_importer/library:/calibre-library

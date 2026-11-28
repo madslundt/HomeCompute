@@ -88,7 +88,7 @@ class ReconciliationTests(unittest.TestCase):
     def test_healthy_piper_update_reconciles_its_immutable_source_pin(self):
         name = 'home-core-piper-tts'
         prior = self.rows[name]['Image']
-        image = 'sha256:' + '5' * 64
+        image = 'sha256:' + 'f' * 64
         candidate = 'docker.io/rhasspy/wyoming-piper:2.5.3@' + image
         (self.source / 'config/piper-tts.env.example').write_text('PIPER_IMAGE=' + candidate + '\n')
         self.images[candidate] = {'Id': image}
@@ -103,6 +103,20 @@ class ReconciliationTests(unittest.TestCase):
         self.assertFalse((self.docker / ('c' * 32 + '.active')).exists())
         self.assertTrue((self.docker / ('c' * 32 + '.json')).exists())
 
+    def test_valkey_only_reconciliation_skips_unrelated_workloads(self):
+        for path in (*self.docker.glob('*.active'), self.homepage / 'active-config.json'):
+            path.unlink()
+        name = 'homecompute-immich-redis-1'
+        row = self.rows[name]
+        self.rows = {name: row}
+        self.runtime.unlink()
+        self.marker('c' * 32, row['Image'], 'sha256:' + 'f' * 64, name, row['Config']['Image'])
+
+        reviewed = self.plan()
+        self.assertEqual(set(reviewed['containers']), {name})
+        self.assertIsNone(reviewed['runtime_update'])
+        self.assertEqual(self.apply(reviewed['plan_sha256'])['archived'], 1)
+
     def test_stale_review_preserves_guards(self):
         plan = self.plan()
         self.rows['homecompute-automation-n8n-1']['Config']['setting'] = 'changed'
@@ -111,11 +125,13 @@ class ReconciliationTests(unittest.TestCase):
         self.assertTrue((self.docker / ('a' * 32 + '.active')).exists())
 
     def test_runtime_pin_reconciliation_preserves_other_bytes_and_backup(self):
-        old = 'example.invalid/mattermost:1.2.2@sha256:' + '4' * 64
-        self.images[old] = {'Id': 'sha256:' + '4' * 64}
+        prior = 'sha256:' + 'f' * 64
+        old = 'example.invalid/mattermost:1.2.2@' + prior
+        self.images[old] = {'Id': prior}
         self.runtime.write_text('RETAINED_SETTING=value\nMATTERMOST_IMAGE=' + old + '\n')
         before = self.runtime.read_bytes()
-        self.marker('c' * 32, 'sha256:' + '3' * 64, 'sha256:' + '4' * 64, 'homecompute-mattermost-mattermost-1')
+        name = 'homecompute-mattermost-mattermost-1'
+        self.marker('c' * 32, self.rows[name]['Image'], prior, name)
         reviewed = self.plan()
         result = self.apply(reviewed['plan_sha256'])
         self.assertTrue(result['mattermost_runtime_pin_reconciled'])
@@ -123,11 +139,13 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual((Path(result['receipt']).parent / 'mattermost-runtime.before').read_bytes(), before)
 
     def test_runtime_pin_is_restored_when_guard_archival_fails(self):
-        old = 'example.invalid/mattermost:1.2.2@sha256:' + '4' * 64
-        self.images[old] = {'Id': 'sha256:' + '4' * 64}
+        prior = 'sha256:' + 'f' * 64
+        old = 'example.invalid/mattermost:1.2.2@' + prior
+        self.images[old] = {'Id': prior}
         self.runtime.write_text('RETAINED_SETTING=value\nMATTERMOST_IMAGE=' + old + '\n')
         before = self.runtime.read_bytes()
-        self.marker('c' * 32, 'sha256:' + '3' * 64, 'sha256:' + '4' * 64, 'homecompute-mattermost-mattermost-1')
+        name = 'homecompute-mattermost-mattermost-1'
+        self.marker('c' * 32, self.rows[name]['Image'], prior, name)
         reviewed = self.plan()
         original = Path.rename
         def interrupted(path, target):

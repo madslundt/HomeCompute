@@ -26,8 +26,11 @@ Spark's running 9 GiB KV-cache setting is already captured in the published
 registry, roster, setup validator and tests; keep its local patch as evidence
 until its older source checkout is safely updated.
 
+The current source declares the maintained Mattermost 11.11.5 and Immich
+Valkey 9.2.1 images observed healthy on Home Core on 2026-11-28.
+
 `scripts/reconcile-release-overrides.py` is an operator-only lifecycle for
-Piper, n8n, Homepage and Mattermost. It requires a clean, root-owned exact release on `origin/master`
+Piper, n8n, Homepage, Mattermost, and Immich Valkey. It requires a clean, root-owned exact release on `origin/master`
 at `/srv/homecompute/releases/FULL_SHA` and runs only as root on home-core.
 It has no agent or network-facing entry point. The default only reads and plans:
 
@@ -36,8 +39,9 @@ sudo python3 /srv/homecompute/releases/FULL_SHA/scripts/reconcile-release-overri
   --revision FULL_SHA
 ```
 
-The plan checks each canonical image against the actual healthy container and
-installed image, then binds container IDs, configuration hashes, source files,
+The plan checks the canonical images of workloads with active overrides against
+the actual healthy containers and installed images. It binds container IDs,
+configuration hashes, source files,
 maintenance records and marker hashes. Historical markers must have a complete
 image-successor chain to the running source-pinned image. Uncertain records,
 unreviewed services, changed mounts, symlinks and unmatched Homepage content
