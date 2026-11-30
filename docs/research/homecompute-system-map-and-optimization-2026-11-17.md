@@ -63,7 +63,7 @@ counts cover the host ledgers.
 
 | Data | Recovery contents |
 | --- | --- |
-| **Hermes owner profile** | Memories and owner-authored skills. Include session state where needed to recover continuity. Use the existing SQLite backup mechanism and verify an allowlist before transferring. [Hermes exporter](../../scripts/hermes-native-home-snapshot.py) |
+| **Hermes owner profile** | Memories and owner-authored skills. Include session state where needed to recover continuity. Use the existing SQLite backup mechanism and verify an allowlist before transferring. [Selected backup implementation](https://github.com/madslundt/HomeCompute/commit/3b941d839f8d5432366995628e7153b1c1df852b) |
 | **OpenBot agents** | Live agent identities, instructions, model assignments and non-reproducible project setup. Include approved project state from OpenBot's embedded Hermes where an agent needs it to resume work. Reuse the Git roster for tracked settings and prove that the scoped export imports into a fresh instance. Keep provider credentials in the existing secret lifecycle. [OpenBot roster](../../config/openbot-agent-roster.json) |
 | **Other irreplaceable user data** | Keep existing copies of Immich photos and their library metadata. Evaluate n8n records, private context records and other datasets individually by whether the original source or Git can reconstruct them. |
 

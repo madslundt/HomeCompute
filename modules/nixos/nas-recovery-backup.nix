@@ -4,7 +4,6 @@ let
   mount = "/mnt/homecompute-backups";
   state = "/var/lib/homecompute/nas-recovery-backup";
   runner = "${pkgs.python3}/bin/python3 ${../../scripts/nas-recovery-backup.py}";
-  immichDatabaseBackup = builtins.toString ../../scripts/immich-db-backup.sh;
   service = command: {
     requires = [ "network-online.target" ];
     after = [ "network-online.target" ];
@@ -12,7 +11,7 @@ let
       RequiresMountsFor = mount;
       ConditionPathExists = "${state}/backup-authorized";
     };
-    path = [ pkgs.restic pkgs.util-linux pkgs.docker pkgs.systemd pkgs.openssh pkgs.gzip ];
+    path = [ pkgs.restic pkgs.util-linux pkgs.docker pkgs.systemd ];
     environment = {
       HOME = state;
       DOCKER_HOST = "unix:///var/run/docker.sock";
@@ -28,11 +27,16 @@ let
         "${runner} validate"
       ];
       ExecStart = if command == "backup" && cfg.includeApplicationState then
-        "${runner} scheduled"
+        "${runner} scheduled --prepare-script ${../../scripts/application-recovery.py}"
         else "${runner} ${command}";
+      # RestartForceExitStatus applies to the main process, not ExecStartPre.
+      # Keep TEMPFAIL unsuccessful: oneshot success statuses never restart.
       Restart = "no";
       RestartForceExitStatus = lib.optional (command == "backup" && cfg.includeApplicationState) 75;
       RestartSec = "30min";
+      ExecStopPost = lib.optionals (command == "backup" && cfg.includeApplicationState) [
+        "${pkgs.python3}/bin/python3 ${../../scripts/application-recovery.py} resume"
+      ];
       TimeoutStartSec = "2h";
       TimeoutStopSec = "10min";
       KillMode = "mixed";
@@ -41,25 +45,22 @@ let
       IOSchedulingClass = "idle";
       Nice = 10;
       NoNewPrivileges = true;
-      # Read private Immich and Hermes state without granting source writes.
+      # Root must read private application/VM directories owned by their
+      # service UIDs; grant read/search, never write/ownership overrides.
       CapabilityBoundingSet = lib.optional (command == "backup" && cfg.includeApplicationState) "CAP_DAC_READ_SEARCH";
       AmbientCapabilities = lib.optional (command == "backup" && cfg.includeApplicationState) "CAP_DAC_READ_SEARCH";
       PrivateTmp = true;
       ProtectSystem = "strict";
-      ProtectHome = "yes";
+      ProtectHome = if command == "backup" && cfg.includeApplicationState then "tmpfs" else "yes";
       BindReadOnlyPaths = lib.optionals (command == "backup" && cfg.includeApplicationState) [
-        "/run/secrets/hermes-backup/ssh-key"
-        "/run/secrets/immich/database-password"
-        "/etc/homecompute/immich.env"
-        "/etc/homecompute/hermes-backup_known_hosts"
+        "/home/mads/projects/chessmate/config/certificates"
+        "/home/mads/projects/chessmate/config/.env"
       ];
       ProtectKernelTunables = true;
       ProtectKernelModules = true;
       ProtectControlGroups = true;
-      ReadOnlyPaths = lib.optionals (command == "backup" && cfg.includeApplicationState) [ "/mnt/immich-nas" ];
-      ReadWritePaths = [ mount state "/srv/backups/homecompute-selected-state"
-        "/srv/state/immich/db-backups" "/run/homecompute" ];
-      RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
+      ReadWritePaths = [ mount state "/srv/backups/agent-recovery" "/var/lib/homecompute/deploy.lock" "/run/homecompute" ];
+      RestrictAddressFamilies = [ "AF_UNIX" ];
     };
   };
 in {
@@ -76,11 +77,11 @@ in {
       type = lib.types.bool;
       default = true;
       description = ''
-        Back up only the Immich media library, an application-consistent SQL
-        dump, and Hermes native-home state. Rebuildable images, other services,
-        and VM disks are excluded. Hermes SQLite files use the online backup
-        API; dotenv credentials, generated configuration, logs, and caches are
-        excluded.
+        Prepare a consistent recovery archive of gateway, n8n, Mattermost,
+        Immich and Chessmate databases, local OpenWebUI/Omi/book state,
+        trusted agent state and both VMs before transfer.
+        This briefly stops applications and VMs; active private browsers defer
+        the job. Original NAS media and the host age identity remain separate.
       '';
     };
   };
@@ -95,14 +96,10 @@ in {
     ];
     environment.etc."homecompute/nas-recovery-backup.json".text = builtins.toJSON {
       inherit (cfg) address share credentialsFile;
-      hermesSshKeyFile = "/run/secrets/hermes-backup/ssh-key";
-      hermesKnownHostsFile = "/etc/homecompute/hermes-backup_known_hosts";
-      immichDbBackupScript = immichDatabaseBackup;
     };
-    environment.etc."homecompute/hermes-backup_known_hosts".source = ../../config/hermes-backup-known-hosts;
     systemd.tmpfiles.rules = [
       "d ${state} 0700 root root - -"
-      "d /srv/backups/homecompute-selected-state 0700 root root - -"
+      "d /srv/backups/agent-recovery 0700 root root - -"
       "d /srv/restore-tests 0700 root root - -"
       "d /var/lib/homecompute 0750 root root - -"
       "f /var/lib/homecompute/deploy.lock 0600 root root - -"
