@@ -1,0 +1,70 @@
+direction: down
+
+title: "HomeCompute | target system and ownership" {
+  shape: text
+  near: top-center
+  style: {
+    font-size: 28
+    bold: true
+    font-color: "#102B3C"
+  }
+}
+classes: {
+  host: {
+    style: {fill: "#F1F5F9"; stroke: "#64748B"; border-radius: 12}
+  }
+  app: {
+    style: {fill: "#FFFFFF"; stroke: "#64748B"; border-radius: 8}
+  }
+  control: {
+    style: {fill: "#DFF3F1"; stroke: "#13766F"; border-radius: 8}
+  }
+}
+
+clients: "Owner interfaces\nMac: Codex and development\nPhone/browser: Mattermost, Homepage, Open WebUI" {class: app}
+ha: "Home Assistant\nNative automations and device actions\nAssist uses local voice services" {class: app}
+
+core: "HOME CORE  /  NixOS • durable applications and private gateway" {
+  class: host
+  gateway: "Caddy → LiteLLM + PostgreSQL\nPrivate TLS, model aliases, virtual keys and MCP" {class: control}
+  n8n: "n8n and workflow MCPs\nSchedules, retries and delivery\nAula, shopping, calendar" {class: app}
+  agents: "Agents VM" {
+    class: host
+    owner: "Private Hermes owner profile\nHousehold memory and assistance" {class: app}
+    openbot: "OpenBot project teams\nIn-container Hermes CLI for some agents" {class: app}
+  }
+  dev: "Other Core workloads\nOpenCode, Codex VM, Toolbox VM\nNod VM: supervised browser work\nImmich, Daythread, PodWave and more" {class: app}
+  context: "Assistant context\nSource-linked household records" {class: app}
+  speech: "Core CPU embeddings\nand Wyoming voice adapters" {class: control}
+  state: "Selected durable data\nHermes memories and OpenBot agent setup\nOther irreplaceable data by explicit selection" {class: app}
+
+  gateway <-> n8n: "models / tools"
+  gateway <-> agents.owner
+  gateway <-> agents.openbot
+  gateway <-> dev
+  gateway -> speech: "embeddings"
+  agents.owner <-> context
+  agents.owner -> state
+  agents.openbot -> state
+}
+
+spark: "HOME SPARK  /  NVIDIA GB10 • rebuildable inference" {
+  class: host
+  inference: "Qwen Flash-Next UltraFast container\nWhisper Large-v3 via whisper.cpp\nOmniVoice GPU synthesis\nPrivate SSH transport from Core" {class: control}
+}
+
+nas: "Synology NAS\nPrimary media and separate encrypted data backups" {class: control}
+cloud: "External model providers\nExplicit cloud aliases only" {class: app}
+
+clients -> core.gateway: "approved LAN / tailnet"
+ha <-> core.n8n: "automation / approvals"
+ha -> core.gateway: "Assist conversation route" {
+  style.stroke-dash: 5
+}
+ha <-> core.speech: "Wyoming voice"
+core.gateway -> spark.inference
+core.speech -> spark.inference
+core.state -> nas: "selected data only"
+core.gateway -> cloud: "explicit route" {
+  style.stroke-dash: 5
+}

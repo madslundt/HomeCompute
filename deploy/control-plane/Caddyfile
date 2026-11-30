@@ -480,6 +480,34 @@ import /config/video-api/Caddyfile
 	tls internal
 	encode zstd gzip
 	import keyless_models 192.168.10.0/24 10.77.20.1 172.28.201.2
+	@lan_public_mcp {
+		host {$LLM_FQDN}
+		remote_ip 192.168.10.0/24
+		path /mcp
+		method GET POST DELETE
+		header !Authorization
+		header !X-Litellm-Api-Key
+		header !Api-Key
+		header !X-Api-Key
+		header !X-Goog-Api-Key
+		header !Ocp-Apim-Subscription-Key
+		expression <<CEL
+			{http.request.uri.query} == '' &&
+			(!header({'Origin': '*'}) || header({'Origin': 'https://{$LLM_FQDN}'})) &&
+			!header({'Sec-Fetch-Site': 'cross-site'}) && !header({'Sec-Fetch-Site': 'same-site'})
+			CEL
+	}
+	handle @lan_public_mcp {
+		route {
+			request_header -X-Mcp-*
+			request_header X-Mcp-Servers context7,tilbudstrolden
+			request_header X-Litellm-Api-Key "Bearer {env.LITELLM_LAN_PUBLIC_MCP_KEY}"
+			request_body {
+				max_size 128KB
+			}
+			import litellm_proxy
+		}
+	}
 	handle {
 		import litellm_proxy
 	}

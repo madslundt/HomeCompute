@@ -416,6 +416,12 @@ recovered start is running and OpenShell retained the stale Docker exit
 condition, `--owner-sol-running-reconcile` returns the record to Starting.
 The driver and supervisor establish Ready after the gateway restarts.
 
+When the owner credential lacks `local-only`, the scoped provisioner offers
+`--reconcile-local-only plan` and `--reconcile-local-only apply`. Apply requires
+the gateway to list both managed bootstrap and owner aliases and leaves the
+existing MCP permissions in place. Use `--reconcile-local-only rollback` to
+restore the prior `automation-moe`-only grant when reverting the model binding.
+
 ## Release and policy
 
 `config/hermes-release.json` pins NemoClaw 0.0.141, OpenShell 0.0.116, and

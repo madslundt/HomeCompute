@@ -402,7 +402,10 @@ class OpenBotMaintenance(Maintenance):
             raise ValueError('plan outside approved Home Core restart catalogue')
         elif operation in {'prepare', 'preparation'}:
             receipt = result['preparation']
-            if receipt.get('target') is not None and not self.allows_restart(receipt):
+            idle = operation == 'preparation' and receipt == {'status': 'idle'}
+            if not isinstance(receipt, dict) or (not idle and not self.allows_restart(receipt)):
+                return {'preparation': {'status': 'busy'}}
+            if operation == 'prepare' and any(receipt[name] != arguments[name] for name in ('target', 'component')):
                 return {'preparation': {'status': 'busy'}}
         return result
 

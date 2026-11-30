@@ -17,11 +17,22 @@ ROUTES_FILE = Path(__file__).resolve().parents[1] / 'config/capability-routes.js
 KEY_FILE = Path('/srv/state/control-plane/caddy-data/lan-catalog-key')
 CONTAINER = 'homecompute-control-plane-litellm-1'
 OWNER = 'lan-catalog-inference'
+MCP_KEY_FILE = KEY_FILE.with_name('lan-public-mcp-key')
+MCP_OWNER = 'lan-public-mcp'
 ROUTES = [
     '/v1/models', '/v1/responses', '/v1/chat/completions', '/v1/completions',
     '/v1/audio/transcriptions', '/v1/audio/speech', '/v1/embeddings', '/v1/videos',
 ]
 MCP_POLICY = {'mcp_servers': ['no-mcp-servers']}
+
+PUBLIC_MCP_TOOLS = {
+    'context7': ['query-docs', 'resolve-library-id'],
+    'tilbudstrolden': ['get_store_offers', 'list_stores', 'search_deals'],
+}
+PUBLIC_MCP_PERMISSION = {
+    'mcp_servers': list(PUBLIC_MCP_TOOLS),
+    'mcp_tool_permissions': PUBLIC_MCP_TOOLS,
+}
 
 API_SCRIPT = '''import json, sys, urllib.error, urllib.parse, urllib.request
 path, body, query, key = %r
@@ -102,6 +113,23 @@ def read_key(path):
     return key
 
 
+def prepare_key(path):
+    existing = read_key(path)
+    if existing is not None:
+        return existing, None
+    pending = path.with_name(f'.{path.name}.pending')
+    key = read_key(pending)
+    if key is None:
+        # Persist the candidate first so a retry can recover the same key.
+        key = 'sk-' + secrets.token_urlsafe(32)
+        with tempfile.NamedTemporaryFile(mode='w', dir=pending.parent, encoding='utf-8') as handle:
+            handle.write(key + '\n')
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.link(handle.name, pending)
+    return key, pending
+
+
 def allowed_catalog(models):
     policy = json.loads(ROUTES_FILE.read_text(encoding='utf-8'))['agent_routing']
     cloud_routes = {alias for alias, route in policy['routes'].items() if route['privacy'] == 'cloud_allowed'}
@@ -112,25 +140,12 @@ def provision():
     if os.geteuid() != 0:
         raise RuntimeError('Run as root on home-core.')
     models = allowed_catalog(list_models())
-    key = read_key(KEY_FILE)
-    pending = KEY_FILE.with_name('.lan-catalog-key.pending')
-    creating = key is None
-    if creating:
-        key = read_key(pending)
-        if key is None:
-            # Persist the candidate first so a failed response or interrupted
-            # install can recover the same key without creating an orphan.
-            key = 'sk-' + secrets.token_urlsafe(32)
-            with tempfile.NamedTemporaryFile(mode='w', dir=pending.parent, encoding='utf-8') as handle:
-                handle.write(key + '\n')
-                handle.flush()
-                os.fsync(handle.fileno())
-                os.link(handle.name, pending)
+    key, pending = prepare_key(KEY_FILE)
     # LiteLLM accepts its stored SHA-256 token ID for key management. Keep
     # the bearer credential out of URLs and service access logs.
     token_id = hashlib.sha256(key.encode()).hexdigest()
     scope = key_scope(token_id)
-    if scope is None and creating:
+    if scope is None and pending is not None:
         api('/key/generate', body={
             'key': key, 'models': sorted(models), 'user_id': OWNER, 'key_alias': OWNER,
             'allowed_routes': ROUTES, 'object_permission': MCP_POLICY,
@@ -143,14 +158,42 @@ def provision():
         scope = key_scope(token_id)
     if scope != models or list_models(key=key) != models:
         raise RuntimeError('The LAN catalog key did not verify against the loaded models.')
-    if creating:
+    if pending is not None:
         pending.rename(KEY_FILE)
     print(f'LAN inference credential verified for {len(models)} LiteLLM model aliases.')
+
+
+def provision_public_mcp():
+    if os.geteuid() != 0:
+        raise RuntimeError('Run as root on home-core.')
+    key, pending = prepare_key(MCP_KEY_FILE)
+    query = {'key': hashlib.sha256(key.encode()).hexdigest()}
+    scope = api('/key/info', query=query)
+    expected = {
+        'user_id': MCP_OWNER, 'key_alias': MCP_OWNER, 'models': [],
+        'allowed_routes': ['/mcp'], 'object_permission': PUBLIC_MCP_PERMISSION,
+    }
+    if scope is None and pending is not None:
+        api('/key/generate', body={'key': key, **expected})
+        scope = api('/key/info', query=query)
+    info = (scope or {}).get('info') or {}
+    permission = info.get('object_permission') or {}
+    if (any(info.get(name) != value for name, value in expected.items() if name != 'object_permission')
+            or info.get('team_id') is not None or info.get('organization_id') is not None
+            or info.get('project_id') is not None or info.get('expires') is not None or info.get('blocked')
+            or any(permission.get(name) != value for name, value in PUBLIC_MCP_PERMISSION.items())
+            or permission.get('mcp_access_groups') or permission.get('mcp_toolsets')
+            or permission.get('mcp_tool_search_enabled')):
+        raise RuntimeError('The public LAN MCP key is missing or has unexpected permissions.')
+    if pending is not None:
+        pending.rename(MCP_KEY_FILE)
+    print('Public LAN MCP credential verified.')
 
 
 if __name__ == '__main__':
     try:
         provision()
+        provision_public_mcp()
     except RuntimeError as error:
         raise SystemExit(str(error)) from None
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):

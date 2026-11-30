@@ -57,12 +57,34 @@ Containers inside the agents VM are separate from Home Core's Docker inventory.
 For the OpenBot server, use `./scripts/setup-openbot-guest.sh status` and its
 [workload runbook](../deploy/openbot/README.md).
 
-`updates` separates application/model monitor findings from DGX OS package
-candidates. Apt metadata can be stale; vendor updates must be checked and
-installed using NVIDIA/DGX supported maintenance procedures. The existing
-weekly model monitor remains the model upstream detector. Flake and Docker
-dependency proposals continue through GitHub Actions/Dependabot PRs and
-repository CI; this CLI does not query GitHub PR status yet.
+## Scheduled updates
+
+`homecompute-host-update.timer` runs at 05:55 Copenhagen time on each compute
+host. The host runner checks packages and inventories Docker containers, then
+applies eligible routine updates through the exact-plan maintenance controller.
+The report lists held updates, failed attempts and gaps in coverage. Check both
+the active schedule and the latest report on each host:
+
+```bash
+systemctl list-timers --all homecompute-host-update.timer
+python3 -m json.tool /var/lib/homecompute-host-maintenance-public/report.json
+```
+
+Use the report's `generated_at` and per-component results to verify each run.
+A successful systemd result means the job finished writing its report. The
+report may still contain package or image failures. Home Core's NixOS candidate
+uses the deployed release's committed files and a private cache under
+`/var/lib/homecompute-host-maintenance/nixos/cache`. Major updates and uncertain
+attempts stay held for review. Spark's DGX OS, kernel, firmware, drivers and
+NVIDIA runtime use the vendor-supported maintenance procedure.
+
+Home Core also runs `homecompute-mcp-update.timer` for the Aula and Tilbudstrølden
+MCP services. See the [maintenance runbook](openclaw-operations.md#architecture-and-choice)
+for coverage and installation. Flake and Docker pin updates continue through
+GitHub Actions and Dependabot PRs. Reconcile applied image overrides into the
+reviewed source using the [release reconciliation procedure](operations/release-override-reconciliation.md).
+`homecompute updates` shows model-monitor findings and Spark's current APT
+candidates. Use the per-host report above for scheduled maintenance outcomes.
 
 ## Deploy the latest pushed code
 

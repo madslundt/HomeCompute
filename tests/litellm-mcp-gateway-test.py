@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import runpy
 import unittest
-from unittest.mock import mock_open, patch
+from unittest.mock import Mock, mock_open, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,6 +169,41 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         insert = f"-A HC-AUTOMATION {rule}"
         self.assertIn(f"-C HC-AUTOMATION {rule}", NETWORK)
         self.assertLess(NETWORK.index(insert), NETWORK.index('-A HC-AUTOMATION -d "$subnet" -j REJECT'))
+
+    def test_keyless_lan_branch_is_scoped_to_public_mcp(self) -> None:
+        matcher = CADDY.split("@lan_public_mcp {", 1)[1].split("handle @lan_public_mcp {", 1)[0]
+        self.assertIn("host {$LLM_FQDN}", matcher)
+        self.assertIn("remote_ip 192.168.10.0/24", matcher)
+        self.assertRegex(matcher, r"(?m)^\s*path /mcp$")
+        self.assertIn("header !Authorization", matcher)
+        self.assertIn("header !X-Litellm-Api-Key", matcher)
+        self.assertIn("{http.request.uri.query} == ''", matcher)
+        self.assertIn("header({'Origin': 'https://{$LLM_FQDN}'})", matcher)
+        branch = CADDY.split("handle @lan_public_mcp {", 1)[1].split("\n\thandle {", 1)[0]
+        self.assertLess(branch.index("request_header -X-Mcp-*"),
+                        branch.index("request_header X-Mcp-Servers context7,tilbudstrolden"))
+        self.assertIn("request_header X-Litellm-Api-Key \"Bearer {env.LITELLM_LAN_PUBLIC_MCP_KEY}\"", branch)
+        entrypoint = (ROOT / "deploy/control-plane/caddy-entrypoint.sh").read_text()
+        self.assertIn('cat /data/lan-public-mcp-key', entrypoint)
+
+    def test_public_mcp_key_verifies_exact_routes_and_tools_before_install(self) -> None:
+        module = runpy.run_path(str(ROOT / "scripts/setup-lan-catalog-key.py"))
+        provision = module["provision_public_mcp"]
+        api = Mock()
+        pending = Mock()
+        scope = {"user_id": "lan-public-mcp", "key_alias": "lan-public-mcp",
+                 "models": [], "allowed_routes": ["/mcp"],
+                 "object_permission": module["PUBLIC_MCP_PERMISSION"]}
+        with patch("os.geteuid", return_value=0), patch.dict(provision.__globals__, {
+            "api": api, "prepare_key": Mock(return_value=("sk-synthetic", pending)),
+        }):
+            api.return_value = {"info": dict(scope, allowed_routes=["/mcp", "/v1/models"])}
+            with self.assertRaisesRegex(RuntimeError, "unexpected permissions"):
+                provision()
+            pending.rename.assert_not_called()
+            api.return_value = {"info": scope}
+            provision()
+            pending.rename.assert_called_once_with(module["MCP_KEY_FILE"])
 
     def test_existing_unscoped_keys_are_denied_before_caddy_starts(self) -> None:
         self.assertIn("/key/list", DEFAULT_DENY)

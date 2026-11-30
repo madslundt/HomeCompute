@@ -23,6 +23,23 @@ CONFIG = {"address": "192.168.30.236", "share": "homecompute-backups",
 
 
 class NASBackupTest(unittest.TestCase):
+    def test_runner_accepts_the_targeted_setup_configuration_and_command(self):
+        installer = ROOT / 'scripts/setup-nas-recovery-backup.py'
+        setup_spec = importlib.util.spec_from_file_location('nas_setup', installer)
+        setup = importlib.util.module_from_spec(setup_spec)
+        setup_spec.loader.exec_module(setup)
+        policy = setup.policy((ROOT / 'config/synology-backup.json').read_bytes())
+        units = setup.definitions(policy, '/nix/store/synthetic/bin')
+        unit = units[setup.ATTACHED / (setup.PREFIX + 'backup.service')].decode()
+        exec_start = next(line for line in unit.splitlines() if line.startswith('ExecStart='))
+        args = exec_start.split()[2:]
+        with patch.object(sys, 'argv', args), patch.object(backup.os, 'geteuid', return_value=0), \
+                patch.object(backup.os, 'umask'), patch.object(backup, 'require_mount'), \
+                patch.object(backup, 'load_configuration', side_effect=lambda _: backup.configuration(CONFIG)), \
+                patch.object(backup, 'scheduled') as scheduled:
+            backup.main()
+        scheduled.assert_called_once_with(Path(args[args.index('--prepare-script') + 1]))
+
     def test_stopping_scheduled_backup_allows_preparer_to_resume_sources(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary); preparer = root / 'application-recovery.py'

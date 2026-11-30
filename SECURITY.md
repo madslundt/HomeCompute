@@ -43,6 +43,7 @@ The following are security requirements, not optional deployment advice:
 - clients using authenticated services receive distinct, revocable credentials;
   the trusted Default LAN and approved local workload networks use the model
   inference API under the [LAN catalog policy](docs/adr/040-keyless-lan-model-catalog.md);
+  the Default LAN may also use the [public MCP lookup policy](docs/adr/045-keyless-lan-public-mcp.md);
 - logs exclude prompts, responses, tool data, audio, and authorization values;
 - Home Assistant remains authoritative for validating and executing actions;
 - private workloads do not receive implicit cloud fallback.

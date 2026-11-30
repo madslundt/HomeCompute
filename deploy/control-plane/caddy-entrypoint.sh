@@ -17,4 +17,10 @@ LITELLM_LAN_CATALOG_KEY="$(cat /data/lan-catalog-key)"
     exit 1
 }
 export LITELLM_LAN_CATALOG_KEY
+LITELLM_LAN_PUBLIC_MCP_KEY="$(cat /data/lan-public-mcp-key)"
+[ -n "$LITELLM_LAN_PUBLIC_MCP_KEY" ] || {
+    printf 'Public LAN MCP key is missing or empty\n' >&2
+    exit 1
+}
+export LITELLM_LAN_PUBLIC_MCP_KEY
 exec "$@"

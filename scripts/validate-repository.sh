@@ -107,6 +107,8 @@ python3 "$REPO_ROOT/tests/openbot-agent-roster-test.py"
 python3 "$REPO_ROOT/tests/openbot-personal-models-test.py"
 python3 "$REPO_ROOT/tests/openbot-sol-acp-test.py"
 python3 "$REPO_ROOT/tests/provision-openbot-chatgpt-key-test.py"
+python3 "$REPO_ROOT/tests/provision-openbot-maintenance-key-test.py"
+python3 "$REPO_ROOT/tests/provision-hermes-litellm-key-test.py"
 printf '[validate] agents VM boundary tests\n'
 python3 "$REPO_ROOT/tests/agents-vm-module-test.py"
 python3 "$REPO_ROOT/tests/toolbox-vm-module-test.py"

@@ -19,7 +19,7 @@ GROUP = 'openbot-maintenance'
 SERVER = 'homecompute_openbot_maintenance'
 OWNER = 'openbot-team-maintenance'
 
-LITELLM_SCRIPT = r'''import json, urllib.parse, urllib.request
+LITELLM_SCRIPT = r'''import hashlib, json, urllib.parse, urllib.request
 master = open('/run/secrets/litellm_master_key', encoding='utf-8').read().strip()
 def api(path, body):
     request = urllib.request.Request('http://127.0.0.1:4000' + path,
@@ -37,7 +37,7 @@ key = result.get('key')
 try:
     if not isinstance(key, str) or not key.startswith('sk-') or any(c.isspace() for c in key):
         raise RuntimeError('LiteLLM returned an invalid key')
-    query = urllib.parse.urlencode({'key': key})
+    query = urllib.parse.urlencode({'key': hashlib.sha256(key.encode()).hexdigest()})
     check = urllib.request.Request('http://127.0.0.1:4000/key/info?' + query,
         headers={'Authorization': 'Bearer ' + master})
     info = json.load(urllib.request.urlopen(check, timeout=30)).get('info', {})
@@ -69,19 +69,22 @@ print('revoked')
 CLEAN_GUEST_SCRIPT = r'''import json,os,pathlib,sys
 p=pathlib.Path(%r)
 key=json.loads(sys.stdin.readline())['key'].encode()+b'\n'
-if not p.exists():print('absent');raise SystemExit(0)
-assert key.endswith(b'\n') and key.count(b'\n')==1
-assert p.is_file() and not p.is_symlink() and p.stat().st_uid==os.getuid()
-assert p.stat().st_mode&0o077==0 and p.read_bytes()==key
+if not p.exists() and not p.is_symlink():print('absent');raise SystemExit(0)
+if (p.is_symlink() or not p.is_file() or p.stat().st_uid != os.getuid()
+        or p.stat().st_mode & 0o077 or p.read_bytes() != key):
+    raise SystemExit(1)
 p.unlink();print('removed')
 '''
 
 
 def revoke_key(key: str) -> bool:
-    result = subprocess.run(
-        ['ssh', 'home-core', 'sudo -n docker exec -i homecompute-control-plane-litellm-1 python3 -'],
-        input=REVOKE_SCRIPT % key, text=True, capture_output=True, timeout=45, check=False,
-    )
+    try:
+        result = subprocess.run(
+            ['ssh', 'home-core', 'sudo -n docker exec -i homecompute-control-plane-litellm-1 python3 -'],
+            input=REVOKE_SCRIPT % key, text=True, capture_output=True, timeout=45, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
     return result.returncode == 0 and result.stdout.strip() == 'revoked'
 
 
@@ -96,6 +99,34 @@ def guest_command(*command: str, **kwargs) -> subprocess.CompletedProcess:
 def remove_guest_key(path: str, key: str) -> None:
     guest_command('python3 -c ' + shlex.quote(CLEAN_GUEST_SCRIPT % path),
                   input=json.dumps({'key': key}) + '\n', check=True)
+
+
+def install_guest_key(key: str) -> None:
+    receiver = (
+        'set -eu; umask 077; install -d -m 0700 ~/.config/homecompute-openbot/secrets; '
+        f'pending=$(mktemp {DESTINATION}.XXXXXX); '
+        'trap \'rm -f -- "$pending"\' EXIT; '
+        'cat > "$pending"; test "$(wc -l < "$pending")" = 1; '
+        f'ln -T -- "$pending" {DESTINATION}; echo key-installed'
+    )
+    try:
+        guest = guest_command(receiver, input=key + '\n', check=False)
+        if guest.returncode == 0 and guest.stdout.strip() == 'key-installed':
+            return
+    except (OSError, subprocess.SubprocessError):
+        pass
+    revoked = revoke_key(key)
+    try:
+        cleanup = guest_command('python3 -c ' + shlex.quote(CLEAN_GUEST_SCRIPT % DESTINATION),
+                                input=json.dumps({'key': key}) + '\n', check=False)
+        cleaned = cleanup.returncode == 0 and cleanup.stdout.strip() in {'removed', 'absent'}
+    except (OSError, subprocess.SubprocessError):
+        cleaned = False
+    if not revoked:
+        raise RuntimeError('Guest key installation failed; verify LiteLLM key revocation')
+    if not cleaned:
+        raise RuntimeError('Guest key installation failed; key revoked, inspect the protected guest file')
+    raise RuntimeError('Guest key installation failed; key revoked and guest path cleared')
 
 
 def verify_checkout() -> None:
@@ -144,28 +175,7 @@ def run() -> None:
         if not revoked:
             raise RuntimeError('LiteLLM key scope failed verification; revoke the returned key manually')
         raise RuntimeError('LiteLLM returned a key with an unexpected scope; key was revoked')
-    receiver = (
-        'set -eu; install -d -m 0700 ~/.config/homecompute-openbot/secrets; '
-        f'test ! -e {DESTINATION} && test ! -L {DESTINATION}; '
-        f'umask 077; cat > {DESTINATION}; chmod 0600 {DESTINATION}; '
-        f'test -f {DESTINATION} && test ! -L {DESTINATION} && '
-        f'test "$(stat -c %a {DESTINATION})" = 600 && '
-        f'test "$(wc -l < {DESTINATION})" = 1 && echo key-installed'
-    )
-    guest = subprocess.run(
-        ['ssh', '-J', 'home-core', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-         '-i', str(GUEST_KEY), GUEST, receiver], input=key + '\n', text=True,
-        capture_output=True, timeout=30, check=False,
-    )
-    if guest.returncode or guest.stdout.strip() != 'key-installed':
-        try:
-            remove_guest_key(DESTINATION, key)
-        except subprocess.CalledProcessError:
-            pass
-        revoked = revoke_key(key)
-        if not revoked:
-            raise RuntimeError('Guest key installation failed and LiteLLM key revocation needs operator review')
-        raise RuntimeError('Guest key installation failed; inspect protected guest state')
+    install_guest_key(key)
     print('Created and installed a non-expiring LiteLLM key scoped to automation-moe and the OpenBot maintenance MCP server.')
 
 
@@ -179,10 +189,10 @@ def revoke_operator() -> None:
         return
     if not key.startswith('sk-') or any(ch.isspace() for ch in key):
         raise RuntimeError('Invalid retired key')
-    check_alias = r'''import json, urllib.error, urllib.parse, urllib.request
+    check_alias = r'''import hashlib, json, urllib.error, urllib.parse, urllib.request
 master = open('/run/secrets/litellm_master_key', encoding='utf-8').read().strip()
 key = %r
-url = 'http://127.0.0.1:4000/key/info?' + urllib.parse.urlencode({'key': key})
+url = 'http://127.0.0.1:4000/key/info?' + urllib.parse.urlencode({'key': hashlib.sha256(key.encode()).hexdigest()})
 req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + master})
 try:
     with urllib.request.urlopen(req, timeout=20) as response:
@@ -214,6 +224,9 @@ if __name__ == '__main__':
             revoke_operator()
         else:
             run()
-    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+    except RuntimeError as exc:
+        print(f'OpenBot maintenance key operation failed: {exc}', file=sys.stderr)
+        raise SystemExit(1) from None
+    except (OSError, subprocess.SubprocessError) as exc:
         print(f'OpenBot maintenance key operation failed ({type(exc).__name__}).', file=sys.stderr)
         raise SystemExit(1) from None

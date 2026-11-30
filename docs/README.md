@@ -1,5 +1,8 @@
 # HomeCompute documentation guide
 
+For the 17 November live baseline, target topology and ranked fixes, see the
+[system map and optimization review](research/homecompute-system-map-and-optimization-2026-11-17.md).
+
 > **Hermes operations (2026-11-06):** the clean `hermes-personal` runtime has
 > verified owner Mattermost messaging, local inference, restricted browsing and
 > native restart behavior. See [dated evidence and remaining qualification gaps](hermes-runtime-validation-2026-11-06.md)
@@ -187,6 +190,7 @@ then reconcile the older note rather than silently carrying both conclusions.
 | [ADR-041](adr/041-openbot-nod-delegation.md) | Delegate tasks from the owner OpenBot server to Nod using an independent principal |
 | [ADR-042](adr/042-consolidate-openbot-nod-connection.md) | Use the owner OpenBot server's existing gateway connection for Nod |
 | [ADR-043](adr/043-nod-saved-schedule-results.md) | Read saved results from selected Nod schedules through the owner OpenBot connection |
+| [ADR-045](adr/045-keyless-lan-public-mcp.md) | Admit Default LAN clients to public documentation and retail lookup tools |
 
 ## Research and model evidence
 

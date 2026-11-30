@@ -175,6 +175,15 @@ client network with LiteLLM; the two local MCP backends remain on the separate
 `control-plane/n8n-mcp-token` secret. Existing direct clients stay in place
 until their individual grants and workflows are migrated and verified.
 
+The [Default LAN public MCP policy](../../docs/adr/045-keyless-lan-public-mcp.md)
+permits only public Context7 and TilbudsTrolden lookups. The release provisions
+its separate virtual key before starting Caddy. On an approved Default LAN
+client, send MCP `initialize` and `tools/list` to `https://llm.home.arpa/mcp`
+without a credential and verify the five documented tools. Repeat from outside
+that LAN and confirm authentication is required. An authenticated harness
+should retain its existing catalog. Compare tool names without retaining
+responses or request content in the deployment record.
+
 LiteLLM's Admin UI manages MCP access on this private host. The deployment marks
 existing unscoped virtual keys `no-mcp-servers` before Caddy exposes the route;
 programmatically generated service keys use the same deny sentinel. Give each

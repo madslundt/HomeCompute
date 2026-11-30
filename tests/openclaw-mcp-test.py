@@ -64,6 +64,14 @@ class McpTests(unittest.TestCase):
                     operator.request('prepare', {'target': target, 'component': component})
                 request.assert_not_called()
 
+        selection = {'target': 'home-core', 'component': 'restart-homepage'}
+        for unrelated in ({'target': 'home-assistant', 'component': 'core'},
+                          {'target': 'home-core', 'component': 'restart-stt'}):
+            receipt = {'preparation': {'status': 'preparing', **unrelated}}
+            with patch.object(operator, '_request', return_value=receipt):
+                self.assertEqual({'preparation': {'status': 'busy'}},
+                                 operator.request('prepare', selection))
+
         restart = {'policy': {'target': 'home-core', 'operation': 'fix'}, 'status': 'registered',
                    'restart_container': operator.RESTARTS['restart-homepage'],
                    'classification': {'approval_required': True}, 'approved': False}

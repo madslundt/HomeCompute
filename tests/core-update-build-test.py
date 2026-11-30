@@ -96,6 +96,9 @@ class BuildTest(unittest.TestCase):
 
     def runner(self, argv, **kwargs):
         self.calls.append((argv, kwargs))
+        if argv[0] == '/run/current-system/sw/bin/env':
+            self.assertEqual(argv[1], 'XDG_CACHE_HOME=' + str(self.staging / 'cache'))
+            argv = argv[2:]
         out, err = b'', b''
         if argv[0] == build.GIT:
             if 'clone' in argv:
@@ -142,13 +145,15 @@ class BuildTest(unittest.TestCase):
         clone = next(argv for argv, _ in self.calls if 'clone' in argv)
         self.assertIn('--no-hardlinks', clone)
         commands = [argv for argv, _ in self.calls]
-        self.assertIn([build.NIX, 'flake', 'update', '--accept-flake-config', '--flake', 'path:' + str(self.stage)], commands)
-        self.assertIn([build.NIX, 'build', '--accept-flake-config',
+        nix = ['/run/current-system/sw/bin/env', 'XDG_CACHE_HOME=' + str(self.staging / 'cache'), build.NIX]
+        self.assertIn([*nix, 'flake', 'update', '--accept-flake-config', '--flake', 'path:' + str(self.stage)], commands)
+        self.assertIn([*nix, 'build', '--accept-flake-config',
                        'path:' + str(self.stage) + '#nixosConfigurations.home-core.config.system.build.toplevel',
                        '--no-link', '--print-out-paths'], commands)
+        self.assertEqual((self.staging / 'cache').stat().st_mode & 0o777, 0o700)
         self.assertFalse(any('switch' in argv or '--set' in argv or 'push' in argv or 'commit' in argv for argv in commands))
         self.assertTrue(all(kwargs['shell'] is False for _, kwargs in self.calls))
-        self.assertTrue(all(kwargs['timeout'] == 3600 for argv, kwargs in self.calls if argv[0] == build.NIX))
+        self.assertTrue(all(kwargs['timeout'] == 3600 for argv, kwargs in self.calls if argv[:3] == nix))
 
     def test_current_candidate_has_distinct_no_work_result(self):
         self.build_output = (CURRENT + '\n').encode()
@@ -158,12 +163,18 @@ class BuildTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_dirty_release_or_wrong_head_refused_before_clone(self):
-        for dirty, head in [(b' M flake.nix\n', SHA), (b'?? unmanaged\n', SHA), (b'', 'd' * 40)]:
+        for dirty, head in [(b' M flake.nix\n', SHA), (b'?? unmanaged\n', SHA),
+                            (b'!! scripts/__pycache__\n', SHA), (b'!! scripts/__pycache__/\n!! .env\n', SHA),
+                            (b'', 'd' * 40)]:
             self.source_dirty, self.head = dirty, head
             self.calls.clear()
             with self.subTest(dirty=dirty, head=head), self.assertRaises(ValueError):
                 build.prepare(self.controller, self.output)
             self.assertFalse(any('clone' in argv for argv, _ in self.calls))
+
+    def test_ignored_python_cache_does_not_prevent_private_build(self):
+        self.source_dirty = b'!! scripts/__pycache__/\n'
+        self.assertTrue(build.prepare(self.controller, self.output)['plan_written'])
 
     def test_source_symlink_wrong_release_name_and_owner_refused(self):
         self.current.unlink()
@@ -190,7 +201,7 @@ class BuildTest(unittest.TestCase):
             self.calls.clear()
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'URLs, channels or dependency edges'):
                 build.prepare(self.controller, self.output)
-            self.assertFalse(any(argv[:2] == [build.NIX, 'build'] for argv, _ in self.calls))
+            self.assertFalse(any('build' in argv for argv, _ in self.calls))
 
     def test_changed_configuration_or_other_tracked_files_refused(self):
         self.rewrite_flake = True
