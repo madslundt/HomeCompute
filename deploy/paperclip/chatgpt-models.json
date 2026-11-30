@@ -1,0 +1,21 @@
+{
+  "company_prefix": "MAD",
+  "name": "Company llm.home.arpa",
+  "routing": {
+    "kind": "gateway",
+    "protocol": "responses",
+    "baseUrl": "https://llm.home.arpa/v1",
+    "auth": "none",
+    "models": [
+      {"id": "chatgpt-sol-latest"},
+      {"id": "chatgpt-luna-latest"}
+    ]
+  },
+  "agents": {
+    "Code Reviewer": "chatgpt-sol-latest",
+    "Engineering Lead": "chatgpt-sol-latest",
+    "Product & UX": "chatgpt-sol-latest",
+    "QA Engineer": "chatgpt-sol-latest",
+    "Software Engineer": "chatgpt-luna-latest"
+  }
+}

@@ -5,12 +5,64 @@ import json
 import runpy
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = runpy.run_path(str(ROOT / "scripts/deploy-paperclip.py"))
+CHATGPT = runpy.run_path(str(ROOT / "scripts/configure-paperclip-chatgpt.py"))
 
 
 class PaperclipOverlayTest(unittest.TestCase):
+    def test_chatgpt_reconciliation_updates_only_named_agents_and_is_repeatable(self):
+        config = json.loads(CHATGPT["CONFIG"].read_text())
+        self.assertEqual(config["agents"]["Software Engineer"], "chatgpt-luna-latest")
+        self.assertEqual(list(config["agents"].values()).count("chatgpt-sol-latest"), 4)
+        roster = {
+            name: {"id": name, "name": name, "adapterType": "paperclip_runner",
+                   "configurationRevision": "observed",
+                   "adapterConfig": {"provider": "codex", "model": "automation-moe",
+                                     "modelReasoningEffort": "xhigh"},
+                   "runtimeConfig": {"heartbeat": {"enabled": False}}}
+            for name in (*config["agents"], "Other Agent")
+        }
+        connections = []
+        writes = []
+
+        def api(method, path, payload=None):
+            if method == "GET":
+                if path == "/companies":
+                    return [{"id": "company", "issuePrefix": config["company_prefix"]}]
+                if path == "/companies/company/agents":
+                    return list(roster.values())
+                if path == "/companies/company/ai-connections":
+                    return {"connections": connections}
+                return roster[path.split("/")[2]]
+            writes.append((method, path))
+            if method == "POST":
+                self.assertEqual(payload["agentIds"], list(config["agents"]))
+                self.assertFalse(payload["allAgents"])
+                self.assertNotIn("apiKey", payload)
+                connections.append({**payload, "id": "connection", "grantId": "grant",
+                                    "status": "connected"})
+                return
+            self.assertEqual(payload["expectedConfigurationRevision"], "observed")
+            agent = roster[path.split("/")[2]]
+            agent["adapterConfig"].update(payload["adapterConfig"])
+            agent["runtimeConfig"] = payload["runtimeConfig"]
+
+        with patch("builtins.print"):
+            CHATGPT["reconcile"](api, config, apply=False)
+            self.assertEqual(writes, [])
+            CHATGPT["reconcile"](api, config, apply=True)
+            self.assertEqual(len(writes), 6)
+            CHATGPT["reconcile"](api, config, apply=True)
+        self.assertEqual(len(writes), 6)
+        for name, model in config["agents"].items():
+            self.assertEqual(roster[name]["adapterConfig"]["model"], model)
+            self.assertEqual(roster[name]["adapterConfig"]["modelReasoningEffort"], "xhigh")
+            self.assertFalse(roster[name]["runtimeConfig"]["heartbeat"]["enabled"])
+        self.assertEqual(roster["Other Agent"]["adapterConfig"]["model"], "automation-moe")
+
     def test_secret_uses_the_same_nested_path_for_nixos_and_scoped_install(self):
         secrets = (ROOT / "secrets/paperclip.sops.yaml").read_text()
         installer = (ROOT / "scripts/deploy-paperclip.py").read_text()

@@ -57,6 +57,36 @@ release directory and export
 `PAPERCLIP_SECRETS_FILE=/var/lib/homecompute/paperclip/environment` in the
 root shell running Compose.
 
+## Engineering team models
+
+The [model assignments](chatgpt-models.json) select explicit ChatGPT subscription
+aliases through the HomeCompute LiteLLM gateway for the five agents in MAD.
+The Software Engineer uses Luna and the other four agents use Sol.
+Paperclip sends the selected agents' inference requests to ChatGPT through
+LiteLLM's existing subscription. The company connection uses the dedicated
+internal bridge and grants access only to the five named agents.
+
+Use the [board CLI](https://paperclip.home.arpa/) to obtain an authorized
+board token and provide it as `PAPERCLIP_BOARD_API_TOKEN`. Run the reconciler
+from the reviewed source checkout. Add `--ca-file` with the HomeCompute CA
+path if Python does not use the workstation's system trust store.
+
+```sh
+python3 scripts/configure-paperclip-chatgpt.py
+python3 scripts/configure-paperclip-chatgpt.py --apply
+python3 scripts/configure-paperclip-chatgpt.py
+```
+
+The first command previews the five assignments and the last reads them back.
+In Paperclip, verify one Sol and one Luna selection using the agent's
+**Harness / Runtime** connection test. The same settings can be applied through
+Paperclip by creating an organization **Custom gateway** with the manifest's
+OpenAI Responses format, HTTPS base, **No authentication**, and the two model
+IDs. Grant the connection to the named agents and select the connection and
+model under each agent's **Advanced** → **Custom Gateway**. To roll back after
+confirming local inference is healthy, reselect the previous company local
+endpoint and `automation-moe` on those agents.
+
 ## Local inference
 
 The normal Home Core release attaches Paperclip to a dedicated, internal
@@ -72,7 +102,7 @@ sudo python3 "/srv/homecompute/releases/$revision/scripts/deploy-paperclip-infer
   --revision "$revision" --verify-direct
 ```
 
-In Paperclip, create a shared **Local endpoint** connection with the
+To use local inference in Paperclip, create a shared **Custom gateway** connection with the
 **OpenAI Responses** format, base URL `https://llm.home.arpa/v1`,
 **No authentication**, and model `automation-moe`. Grant the existing
 five engineering-team agents access. Under each agent's **Advanced** →
