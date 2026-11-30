@@ -91,7 +91,10 @@ endpoint and `automation-moe` on those agents.
 
 The normal Home Core release attaches Paperclip to a dedicated, internal
 Docker network for the canonical LiteLLM gateway. The app trusts the
-HomeCompute CA and uses the same HTTPS endpoint as LAN clients.
+HomeCompute CA and uses the same HTTPS endpoint as LAN clients. The release
+and scoped connector installer regenerate Paperclip's read-only certificate
+bundle from the host's public roots and the HomeCompute CA. The Codex Runner
+uses that bundle when its environment filters out `CODEX_CA_CERTIFICATE`.
 
 Probe keyless model listing and a synthetic Responses turn with the Engineering
 Lead’s `xhigh` thinking effort from the Paperclip container after deploying that
@@ -152,6 +155,9 @@ The full host rollout honors the root-owned `connector-egress-enabled` marker
 in `/var/lib/homecompute/paperclip`. Run the same installer with `--disable`
 to return Paperclip to its original internal network. To add another provider,
 review its required endpoints and transport before extending `connector-egress.py`.
+The app's Node process uses lowercase `https_proxy` for these connectors.
+This keeps the proxy out of the Codex Runner, which forwards uppercase
+`HTTPS_PROXY` without the corresponding gateway bypass in this image.
 
 ## Codex sandbox
 

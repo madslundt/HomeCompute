@@ -3,10 +3,19 @@ services:
     environment:
       NODE_EXTRA_CA_CERTS: /run/homecompute/home-core-root.crt
       CODEX_CA_CERTIFICATE: /run/homecompute/home-core-root.crt
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+    labels:
+      com.homecompute.paperclip.gateway-ca-sha256: ${PAPERCLIP_GATEWAY_CA_SHA256:-unrecorded}
     extra_hosts:
       llm.home.arpa: 172.28.216.2
     volumes:
       - /etc/homecompute/control-plane/home-core-root.crt:/run/homecompute/home-core-root.crt:ro
+      - type: bind
+        source: /var/lib/homecompute/paperclip/gateway-ca-bundle.crt
+        target: /etc/ssl/certs/ca-certificates.crt
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       paperclip-inference:
         ipv4_address: 172.28.216.3

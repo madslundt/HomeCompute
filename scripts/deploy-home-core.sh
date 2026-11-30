@@ -120,6 +120,8 @@ systemctl daemon-reload
 install -D -m 0644 \
   /srv/state/control-plane/caddy-data/caddy/pki/authorities/local/root.crt \
   /etc/homecompute/control-plane/home-core-root.crt
+PAPERCLIP_GATEWAY_CA_SHA256="$(bash "$release/deploy/paperclip/prepare-gateway-ca.sh")"
+export PAPERCLIP_GATEWAY_CA_SHA256
 install -d -o 101 -g 101 -m 0700 /srv/state/control-plane/chatgpt-auth
 docker rm --force homecompute-model-manager-model-manager-1 >/dev/null 2>&1 || true
 docker network rm homecompute-model-manager_ssh >/dev/null 2>&1 || true

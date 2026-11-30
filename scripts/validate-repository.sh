@@ -69,6 +69,7 @@ shell_files=(
   "$REPO_ROOT/scripts/setup-selected-nas-recovery.sh"
   "$REPO_ROOT/deploy/openclaw/entrypoint.sh"
   "$REPO_ROOT/scripts/deploy-home-core.sh"
+  "$REPO_ROOT/deploy/paperclip/prepare-gateway-ca.sh"
   "$REPO_ROOT/scripts/deploy-paseo.sh"
   "$REPO_ROOT/scripts/deploy-podwave.sh"
   "$REPO_ROOT/scripts/immich-db-backup.sh"
@@ -886,7 +887,8 @@ jq -e '
     (.image | test("^python:[0-9.]+-slim-bookworm@sha256:[a-f0-9]{64}$")) and
     .read_only == true and (.ports // [] | length == 0) and
     (.networks | keys == ["connector", "connector-uplink", "github-metadata"])) and
-  .services.paperclip.environment.HTTPS_PROXY == "http://172.30.198.2:3128"' >/dev/null
+  .services.paperclip.environment.https_proxy == "http://172.30.198.2:3128" and
+  (.services.paperclip.environment | has("HTTPS_PROXY") | not)' >/dev/null
 
 jq -e '
   .services.caddy.networks.paperclip != null and
@@ -908,6 +910,10 @@ jq -e '
   .services.paperclip.networks["paperclip-inference"].ipv4_address == "172.28.216.3" and
   .services.paperclip.extra_hosts == ["llm.home.arpa=172.28.216.2"] and
   .services.paperclip.environment.NODE_EXTRA_CA_CERTS == "/run/homecompute/home-core-root.crt" and
+  .services.paperclip.environment.SSL_CERT_FILE == "/etc/ssl/certs/ca-certificates.crt" and
+  any(.services.paperclip.volumes[];
+    .source == "/var/lib/homecompute/paperclip/gateway-ca-bundle.crt" and
+    .target == "/etc/ssl/certs/ca-certificates.crt" and .read_only and (.bind.create_host_path == false)) and
   .networks["paperclip-inference"].external == true and
   .networks["paperclip-inference"].name == "homecompute-paperclip-inference"
 ' >/dev/null

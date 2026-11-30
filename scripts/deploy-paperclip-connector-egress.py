@@ -142,6 +142,9 @@ def apply(core, disable):
     base = (ROOT / BASE,)
     if any(path.name == Path(GATEWAY).name for path in previous):
         base += (ROOT / GATEWAY,)
+        prepare_ca = ROOT / 'deploy/paperclip/prepare-gateway-ca.sh'
+        core.protected(prepare_ca)
+        os.environ['PAPERCLIP_GATEWAY_CA_SHA256'] = core.command('bash', str(prepare_ca))
     was_enabled = previous[-1].name == Path(OVERLAY).name
     enabled = (*base, ROOT / OVERLAY)
     desired = base if disable else enabled
