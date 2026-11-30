@@ -133,6 +133,24 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.tokens.read_bytes(), admitted)
         self.assertTrue(all(path.read_bytes() == b'new source' for path, _ in setup.FILES.values()))
 
+    def test_separately_installed_native_setup_refreshes_exact_receipt(self):
+        plan, digest = self.reviewed()
+        original = setup.apply(self.module, plan, digest)
+        admitted = self.tokens.read_bytes()
+        name = 'scripts/setup-native-capabilities.py'
+        installed, _ = setup.FILES[name]
+        new_source = b'separately published native installer'
+        installed.write_bytes(new_source)
+        (setup.ROOT / name).write_bytes(new_source)
+        plan, digest = self.reviewed()
+        with self.assertRaisesRegex(ValueError, 'active receipt'):
+            setup.apply(self.module, plan, digest)
+        transition = original['files'][name], setup.digest(new_source)
+        with patch.object(setup, 'NATIVE_SETUP_RECEIPT_TRANSITION', transition):
+            upgraded = setup.apply(self.module, plan, digest)
+        self.assertEqual(upgraded['files'][name], transition[1])
+        self.assertEqual(self.tokens.read_bytes(), admitted)
+
     def test_failed_live_probe_restores_original_files_and_bearers(self):
         before = self.tokens.read_bytes(); plan, digest = self.reviewed()
         self.probe.side_effect = ValueError('synthetic failure')

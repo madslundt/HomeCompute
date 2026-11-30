@@ -554,8 +554,9 @@ archive. Long text is paged in bounded chunks.
 
 From an exact published Git checkout on home-core, inspect and apply the narrow
 bridge installer. For an active prior installation, it verifies the current
-source and credential hashes against its receipt, then retains a new private
-before-image as the immediate rollback point. It stops only the adapter during
+source and credential hashes against its receipt. It also recognizes the exact
+previously installed native setup helper from the published Caddy upgrade. It
+retains a new private before-image as the immediate rollback point. It stops only the adapter during
 the file/credential transaction and restores it on installation failure:
 
 ```bash

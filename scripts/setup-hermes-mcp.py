@@ -54,12 +54,22 @@ COMPATIBLE_PREIMAGES = {
         'd3c9bd1c393cf1704e819d74ad39cbaf2db1913dc58dd0cde00935c622e05711',
         '817151a40db0870e0993e4645a1b64d0e19a9cdcb700470842dc6335619f939b',
         'fd60bb7cd50333804dd7d3611387a37a7de939605d2ad1bf2f85f676d47b633a',
+        # Exact published proposals-and-restarts facade from 802e3416.
+        '0b868cf34411fb0f91a2993f915295b0d882e9206895b1c0e0b133529e285547',
     },
     'deploy/codex-worker/mcp_adapter.py': {
         'a2a3b32883a76aef7f26b90cee98d177377c71b7d6438732b311dddb912b9c79',
         '1f6916ffb67e8bc3994388df41cef6298093126b93490f69aa1cabadccfc4ad0',
     },
 }
+
+
+# The independent Caddy upgrade f5fb1db9 installed this exact native setup
+# helper while the Hermes receipt from 3721d075 still recorded its predecessor.
+NATIVE_SETUP_RECEIPT_TRANSITION = (
+    '101269005440ef42de3c8318ea49258e86688bdd36ead6594098871593d526a0',
+    '989f0ecd99d870a8fceb192898528820c8f63a5b54e5da5a4bd27ca818898c67',
+)
 
 
 def digest(raw: bytes) -> str:
@@ -206,10 +216,15 @@ def apply(module, reviewed: dict, expected: str, *, admit_openbot_maintenance: b
         if receipt['state'] == 'applied':
             if digest(module.TOKENS.read_bytes()) != receipt['tokens_sha256']:
                 raise ValueError('later credential changes block installation replacement')
-            if any(row['before'] != receipt['files'].get(name)
-                   for name, row in reviewed['files'].items()):
+            stale = {name: row for name, row in reviewed['files'].items()
+                     if row['before'] != receipt['files'].get(name)}
+            native_setup = 'scripts/setup-native-capabilities.py'
+            if stale and not (set(stale) == {native_setup}
+                              and (receipt['files'].get(native_setup), stale[native_setup]['before'])
+                              == NATIVE_SETUP_RECEIPT_TRANSITION
+                              and stale[native_setup]['before'] == stale[native_setup]['after']):
                 raise ValueError('installed source differs from the active receipt')
-            if (all(row['before'] == row['after'] for row in reviewed['files'].values())
+            if (not stale and all(row['before'] == row['after'] for row in reviewed['files'].values())
                     and not admit_openbot_maintenance and not revoke_openbot_maintenance
                     and previous_openclaw is None):
                 probe(module)
