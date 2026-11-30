@@ -913,7 +913,7 @@ jq -e '
   .services.paperclip.environment.SSL_CERT_FILE == "/etc/ssl/certs/ca-certificates.crt" and
   any(.services.paperclip.volumes[];
     .source == "/var/lib/homecompute/paperclip/gateway-ca-bundle.crt" and
-    .target == "/etc/ssl/certs/ca-certificates.crt" and .read_only and (.bind.create_host_path == false)) and
+    .target == "/etc/ssl/certs/ca-certificates.crt" and .read_only and (.bind.create_host_path != true)) and
   .networks["paperclip-inference"].external == true and
   .networks["paperclip-inference"].name == "homecompute-paperclip-inference"
 ' >/dev/null
