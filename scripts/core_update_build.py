@@ -23,6 +23,7 @@ RELEASES = Path('/srv/homecompute/releases')
 STAGING = Path('/var/lib/homecompute-host-maintenance/nixos')
 GIT = '/run/current-system/sw/bin/git'
 NIX = '/run/current-system/sw/bin/nix'
+ENV_COMMAND = '/run/current-system/sw/bin/env'
 READLINK = '/run/current-system/sw/bin/readlink'
 ACTIVE = '/run/current-system'
 REVISION = re.compile(r'[a-f0-9]{40}\Z')
@@ -81,8 +82,11 @@ def source_release(controller):
     trusted_path(source / '.git', 0, directory=True)
     if git(controller, source, 'rev-parse', 'HEAD') != (source.name + '\n').encode():
         raise ValueError('approved release HEAD differs from its pinned revision')
-    if git(controller, source, 'status', '--porcelain', '--untracked-files=all', '--ignored=matching'):
-        raise ValueError('approved release tree must be completely clean')
+    status = git(controller, source, 'status', '--porcelain', '--untracked-files=all', '--ignored=matching')
+    # Release helpers may cache bytecode here. Git clones committed objects,
+    # so this ignored directory never becomes part of the candidate.
+    if status not in {b'', b'!! scripts/__pycache__/\n'}:
+        raise ValueError('approved release tree contains unexpected changes')
     return source
 
 
@@ -139,6 +143,14 @@ def prepare(controller, output):
     original_flake = file_bytes(source / 'flake.nix')
     original_lock = lock_identity(root_json(source / 'flake.lock', 0))
     stage = private_staging()
+    cache = stage.parent / 'cache'
+    cache.mkdir(mode=0o700, exist_ok=True)
+    trusted_path(cache, 0, directory=True)
+    if cache.stat().st_mode & 0o077:
+        raise ValueError('private Nix cache required')
+    # ProtectHome makes /root unavailable to the timer. The bounded runner
+    # supplies a fixed environment, so set Nix's cache on the command line.
+    nix = [ENV_COMMAND, 'XDG_CACHE_HOME=' + str(cache), NIX]
     command(controller, [GIT, '-c', 'core.hooksPath=/dev/null', 'clone', '--no-hardlinks',
                          '--no-checkout', '--', str(source), str(stage)], timeout=180)
     trusted_path(stage, 0, directory=True)
@@ -149,13 +161,13 @@ def prepare(controller, output):
     unchanged_sources(controller, stage, original_flake)
     if lock_identity(root_json(stage / 'flake.lock', 0)) != original_lock:
         raise ValueError('private clone lock origin differs from approved source')
-    command(controller, [NIX, 'flake', 'update', '--accept-flake-config', '--flake', 'path:' + str(stage)], timeout=3600)
+    command(controller, [*nix, 'flake', 'update', '--accept-flake-config', '--flake', 'path:' + str(stage)], timeout=3600)
     unchanged_sources(controller, stage, original_flake)
     if lock_identity(root_json(stage / 'flake.lock', 0)) != original_lock:
         raise ValueError('flake refresh changed approved input URLs, channels or dependency edges')
     lock_hash = hashlib.sha256(file_bytes(stage / 'flake.lock')).hexdigest()
     build_log = stage.with_suffix('.build.log')
-    result = command(controller, [NIX, 'build', '--accept-flake-config',
+    result = command(controller, [*nix, 'build', '--accept-flake-config',
                                   'path:' + str(stage) + '#nixosConfigurations.home-core.config.system.build.toplevel',
                                   '--no-link', '--print-out-paths'], timeout=3600, diagnostic=build_log)
     unchanged_sources(controller, stage, original_flake)
