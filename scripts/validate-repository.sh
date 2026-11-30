@@ -92,6 +92,8 @@ printf '[validate] Nix update workflow tests\n'
 python3 "$REPO_ROOT/tests/flake-update-workflow-test.py"
 python3 "$REPO_ROOT/tests/openbot-agent-roster-test.py"
 python3 "$REPO_ROOT/tests/provision-openbot-chatgpt-key-test.py"
+python3 "$REPO_ROOT/tests/provision-openbot-maintenance-key-test.py"
+python3 "$REPO_ROOT/tests/provision-hermes-litellm-key-test.py"
 printf '[validate] agents VM boundary tests\n'
 python3 "$REPO_ROOT/tests/agents-vm-module-test.py"
 python3 "$REPO_ROOT/tests/toolbox-vm-module-test.py"
@@ -866,10 +868,6 @@ awk '
   /-A HC-AUTOMATION -d "\$subnet" -j REJECT/ { deny = NR }
   END { exit !(allow && deny && allow < deny) }
 ' "$REPO_ROOT/modules/nixos/automation-network.nix"
-rg -F 'TCP-LISTEN:18792,bind=172.28.200.1,reuseaddr,fork TCP:10.77.20.2:18891' \
-  "$REPO_ROOT/hosts/home-core/default.nix" >/dev/null
-rg -F 'hc-openclaw-dashboard' \
-  "$REPO_ROOT/hosts/home-core/default.nix" >/dev/null
 rg -F 'speech_gateway=(docker compose --profile speech-proxies' \
   "$REPO_ROOT/scripts/deploy-home-core.sh" >/dev/null
 rg -F '"${speech_gateway[@]}" down' \
@@ -1387,19 +1385,32 @@ printf '[validate] OpenBot guest container boundary\n'
 openbot_json="$temporary_root/openbot.json"
 docker compose --project-directory "$REPO_ROOT/deploy/openbot" \
   -f "$REPO_ROOT/deploy/openbot/compose.yaml" config --format json >"$openbot_json"
-jq -e '
-  (.services | keys == ["openbot"]) and
-  (.services.openbot.image == "ghcr.io/nightly-labs/openbot:latest") and
-  (.services.openbot.platform == "linux/amd64") and
-  (.services.openbot.cap_drop == ["ALL"] and .services.openbot.cap_add == ["SYS_CHROOT"]) and
-  (.services.openbot.security_opt | index("no-new-privileges:true") != null) and
-  (.services.openbot.ports == null and .services.openbot.network_mode != "host") and
-  (.services.openbot.environment.NODE_EXTRA_CA_CERTS == "/run/homecompute/home-core-root.crt") and
-  (.services.openbot.extra_hosts | any(. == "homecompute-capabilities.home.arpa=10.77.20.1")) and
-  (.services.openbot.volumes | length == 2 and any(.[]; .target == "/data" and .read_only != true) and
-   any(.[]; .source == "/etc/homecompute-openbot/home-core-root.crt" and .target == "/run/homecompute/home-core-root.crt" and .read_only == true)) and
-  (.services.openbot.shm_size == "1073741824" and .services.openbot.stop_grace_period == "1m0s") and
-  (.services.openbot.mem_limit == "8589934592" and .services.openbot.pids_limit == 2048)
+jq -e --slurpfile network "$REPO_ROOT/config/openbot-network.json" '
+  def data_mount($directory):
+    any(.volumes[]; .type == "bind" and .target == "/data" and .read_only != true and
+      .source == ("/home/hermes-operator/.local/share/homecompute-openbot/" + $directory));
+  (.services | keys == ["openbot", "openbot_operator"]) and
+  (.networks | keys == ["openbot", "openbot_operator"]) and
+  all(.services[];
+    .image == "ghcr.io/nightly-labs/openbot:latest" and .platform == "linux/amd64" and .restart == "no" and
+    .cap_drop == ["ALL"] and .cap_add == ["SYS_CHROOT"] and
+    (.security_opt | index("no-new-privileges:true") != null and
+      index("seccomp=/home/hermes-operator/.local/share/homecompute-openbot/current/seccomp.json") != null) and
+    .ports == null and .network_mode == null and .privileged != true and
+    .environment.NODE_EXTRA_CA_CERTS == "/run/homecompute/home-core-root.crt" and .stop_grace_period == "1m0s" and
+    (.volumes | length == 2 and any(.[]; .type == "bind" and .source == "/etc/homecompute-openbot/home-core-root.crt" and
+      .target == "/run/homecompute/home-core-root.crt" and .read_only == true))) and
+  all(.networks[]; .driver == "bridge" and .enable_ipv6 == false) and
+  (.networks.openbot.ipam.config | map(.subnet) == [$network[0].docker_subnet]) and
+  (.networks.openbot_operator.ipam.config | map(.subnet) == [$network[0].operator_docker_subnet]) and
+  (.services.openbot | data_mount("data") and
+    (.extra_hosts | sort) == ["homecompute-capabilities.home.arpa=10.77.20.1", "llm.home.arpa=10.77.20.1"] and
+    .networks == {"openbot":{"ipv4_address":$network[0].container_address}} and
+    .shm_size == "1073741824" and .mem_limit == "8589934592" and .pids_limit == 2048) and
+  (.services.openbot_operator | data_mount("operator-data") and
+    .extra_hosts == ["llm.home.arpa=10.77.20.1"] and
+    .networks == {"openbot_operator":{"ipv4_address":$network[0].operator_container_address}} and
+    .shm_size == "536870912" and .mem_limit == "2147483648" and .pids_limit == 512)
 ' "$openbot_json" >/dev/null
 grep -Fqx 'ExecStartPre=/usr/bin/docker compose --project-name homecompute-openbot --file compose.yaml pull' \
   "$REPO_ROOT/deploy/openbot/homecompute-openbot.service"

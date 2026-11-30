@@ -405,16 +405,19 @@ class OpenBotMaintenance(Maintenance):
                     or not self.update_plan(status)):
                 raise ValueError('maintenance plan outside OpenBot operator scope')
             return super().request(operation, arguments)
-        if operation == 'preparation':
+        if operation in {'prepare', 'preparation'}:
             result = super().request(operation, arguments)
             preparation = result.get('preparation', {})
+            if operation == 'preparation' and preparation == {'status': 'idle'}:
+                return result
             target = preparation.get('target') if isinstance(preparation, dict) else None
-            if target is not None and target not in {'home-core', 'home-spark'}:
+            component = preparation.get('component') if isinstance(preparation, dict) else None
+            if not isinstance(target, str) or not isinstance(component, str) or not self.allowed_component(target, component):
                 raise ValueError('maintenance preparation outside OpenBot operator scope')
+            if operation == 'prepare' and (target, component) != (arguments['target'], arguments['component']):
+                raise ValueError('another maintenance preparation is in progress')
             return result
-        if operation not in {'preparation', 'list', 'status', 'prepare', 'run'}:
-            raise ValueError('maintenance operation unavailable to OpenBot operator')
-        return super().request(operation, arguments)
+        raise ValueError('maintenance operation unavailable to OpenBot operator')
 
 
 class Capabilities:

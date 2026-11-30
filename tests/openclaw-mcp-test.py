@@ -11,11 +11,14 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "deploy/codex-worker"))
+sys.path.insert(0, str(ROOT / "scripts"))
 from broker import Ledger, serve
 from mcp_adapter import MAX_BODY_BYTES, MAX_RESPONSE_BYTES, TOOLS, bounded_result, call_tool
+from openclaw_capabilities import Maintenance, OpenBotMaintenance
 
 PROJECT = {"repository": "example/synthetic", "base_sha": "a" * 40,
            "base_branch": "main", "classification": "cloud_allowed",
@@ -27,6 +30,20 @@ TOKENS = {role: "synthetic-test-token-" + role + "-" * 32 for role in ("assistan
 class NoPublisher:
     def publish(self, *_):
         raise AssertionError("MCP must never call publisher")
+
+
+class OpenBotMaintenanceTests(unittest.TestCase):
+    def test_prepare_hides_out_of_scope_and_unrelated_busy_receipts(self):
+        operator = OpenBotMaintenance()
+        arguments = {'target': 'home-core', 'component': 'litellm'}
+        for target, component in [('home-assistant', 'core'), ('home-core', 'postgres')]:
+            receipt = {'preparation': {'status': 'preparing', 'target': target, 'component': component}}
+            with self.subTest(target=target, component=component), \
+                    patch.object(Maintenance, 'request', return_value=receipt), self.assertRaises(ValueError):
+                operator.request('prepare', arguments)
+        receipt = {'preparation': {'status': 'preparing', **arguments}}
+        with patch.object(Maintenance, 'request', return_value=receipt):
+            self.assertEqual(operator.request('prepare', arguments), receipt)
 
 
 class McpTests(unittest.TestCase):

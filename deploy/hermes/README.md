@@ -321,12 +321,14 @@ NVIDIA's complete managed Hermes sandbox by digest. This integrates Hermes
 Hermes itself to 0.23.0 while retaining the startup, credential and recovery contracts. Do not replace
 the managed image with the standalone upstream image: it omits these contracts.
 
-Use `local-only` for Owner inference and `automation-moe` for managed bootstrap
-through the private compatibility bridge. Hermes is capped at 65,536 context
+Use `automation-moe` for managed bootstrap through the private compatibility
+bridge. Use `local-only` for Owner inference after deploying a release with
+[managed model routing](https://github.com/madslundt/HomeCompute/blob/7ffd57d4300f9c2e89cb3ba82e23642c8e848f91/deploy/control-plane/agent-routing.md)
+and verifying that the gateway lists the alias. Hermes is capped at 65,536 context
 tokens, below the observed backend capacity, to keep memory and compaction
 predictable. Use the backend-supported `medium` effort when selecting the
-legacy `automation-moe` route, which rejects `high`. The Owner LiteLLM key
-permits these two private aliases. Mattermost access is limited to the owner
+`automation-moe` route, which rejects `high`. Provisioning grants `automation-moe`
+and adds `local-only` when the gateway offers it. Mattermost access is limited to the owner
 user ID in the non-secret config. Tokens remain in private guest secret files
 and OpenShell's credential store. Keep personal data out of operational
 evidence and Git.

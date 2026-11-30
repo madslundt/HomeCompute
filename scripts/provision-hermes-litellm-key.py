@@ -24,8 +24,15 @@ CORE_SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "ho
 GUEST_SSH = ["ssh", "-J", "home-core", "-o", "BatchMode=yes", "-o",
              "StrictHostKeyChecking=yes", "-i", HOST_KEY, GUEST]
 
-LITELLM_SCRIPT = f'models = {MODELS!r}\n' + r'''import json, urllib.parse, urllib.request
+LITELLM_SCRIPT = f'models = {MODELS!r}\n' + r'''import hashlib, json, urllib.parse, urllib.request
 master = open('/run/secrets/litellm_master_key', encoding='utf-8').read().strip()
+catalog = urllib.request.Request('http://127.0.0.1:4000/v1/models',
+    headers={'Authorization': 'Bearer ' + master})
+with urllib.request.urlopen(catalog, timeout=30) as response:
+    available = {row['id'] for row in json.load(response)['data']}
+if models[0] not in available:
+    raise RuntimeError('LiteLLM bootstrap model is unavailable')
+models = [model for model in models if model in available]
 body = {'models': models, 'key_alias': 'hermes-agent',
         'user_id': 'hermes-agent', 'duration': None,
         'object_permission': {'mcp_access_groups': ['all-harness-mcps']},
@@ -35,13 +42,15 @@ request = urllib.request.Request('http://127.0.0.1:4000/key/generate',
     headers={'Authorization': 'Bearer ' + master, 'Content-Type': 'application/json'})
 result = json.load(urllib.request.urlopen(request, timeout=30))
 key = result.get('key')
-query = urllib.parse.urlencode({'key': key})
+if not isinstance(key, str) or not key.startswith('sk-') or any(c.isspace() for c in key):
+    raise RuntimeError('LiteLLM returned an invalid key')
+query = urllib.parse.urlencode({'key': hashlib.sha256(key.encode()).hexdigest()})
 check = urllib.request.Request('http://127.0.0.1:4000/key/info?' + query,
     headers={'Authorization': 'Bearer ' + master})
 info = json.load(urllib.request.urlopen(check, timeout=30)).get('info', {})
 permission = info.get('object_permission') or {}
 groups = permission.get('mcp_access_groups') if isinstance(permission, dict) else None
-if groups != ['all-harness-mcps']:
+if groups != ['all-harness-mcps'] or sorted(info.get('models') or []) != models:
     raise RuntimeError('Hermes LiteLLM key MCP scope did not verify')
 print(json.dumps({'key': key, 'models': info.get('models'),
                   'user_id': info.get('user_id'), 'expires': info.get('expires'),
@@ -70,6 +79,10 @@ def inspect():
 before = inspect()
 observed = before['models']
 desired = models[:1] if mode == 'rollback' else models
+if mode == 'apply':
+    available = {row['id'] for row in request('/v1/models')['data']}
+    if not set(desired).issubset(available):
+        raise SystemExit(42)
 if mode != 'plan' and sorted(observed) != desired:
     request('/key/update', {'key': digest, 'models': desired})
     after = inspect()
@@ -95,6 +108,8 @@ def reconcile_existing(mode: str) -> None:
         raise RuntimeError('cannot fingerprint the private Hermes credential')
     source = f'digest = {digest!r}\nowner = {OWNER!r}\nmodels = {MODELS!r}\nmode = {mode!r}\n' + RECONCILE_SCRIPT
     result = subprocess.run(CORE_SSH, input=source, text=True, capture_output=True, timeout=110, check=False)
+    if result.returncode == 42:
+        raise RuntimeError('Deploy a LiteLLM release with local-only before applying the grant')
     if result.returncode:
         raise RuntimeError('LiteLLM rejected the Hermes key scope check or update')
     print(json.dumps(json.loads(result.stdout)))
@@ -103,7 +118,7 @@ def reconcile_existing(mode: str) -> None:
 def run() -> None:
     host = subprocess.run(
         CORE_SSH,
-        input=LITELLM_SCRIPT, text=True, capture_output=True, timeout=45, check=False,
+        input=LITELLM_SCRIPT, text=True, capture_output=True, timeout=100, check=False,
     )
     if host.returncode:
         raise RuntimeError("LiteLLM key creation failed; no credential was delivered")
@@ -112,8 +127,9 @@ def run() -> None:
     except (ValueError, TypeError):
         raise RuntimeError("LiteLLM returned an unreadable key receipt") from None
     key = value.get("key")
+    granted = sorted(value.get("models") or [])
     if (not isinstance(key, str) or not key.startswith("sk-") or any(ch.isspace() for ch in key)
-            or sorted(value.get("models") or []) != MODELS or value.get("user_id") != OWNER
+            or granted not in (MODELS[:1], MODELS) or value.get("user_id") != OWNER
             or value.get("expires") is not None
             or value.get("mcp_access_groups") != ["all-harness-mcps"]):
         raise RuntimeError("LiteLLM returned a key with an unexpected scope")
@@ -132,7 +148,7 @@ def run() -> None:
     )
     if guest.returncode or guest.stdout.strip() != "key-installed":
         raise RuntimeError("Guest key installation failed; inspect protected guest state")
-    print("Created and installed the Hermes key for automation-moe, local-only, and the existing MCP catalog.")
+    print(f"Created and installed the Hermes key for {', '.join(granted)} and the existing MCP catalog.")
 
 
 if __name__ == "__main__":

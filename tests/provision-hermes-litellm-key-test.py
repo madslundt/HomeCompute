@@ -75,6 +75,8 @@ class ProvisionHermesLiteLLMKeyTest(unittest.TestCase):
         updates = []
 
         def fake_urlopen(request, timeout):
+            if request.full_url.endswith('/v1/models'):
+                return BytesIO(json.dumps({'data': [{'id': model} for model in MODULE.MODELS]}).encode())
             if request.full_url.endswith('/key/update'):
                 update = json.loads(request.data)
                 updates.append(update)
@@ -92,6 +94,20 @@ class ProvisionHermesLiteLLMKeyTest(unittest.TestCase):
             {'key': digest, 'models': ['automation-moe', 'local-only']},
             {'key': digest, 'models': ['automation-moe']},
         ])
+
+    def test_apply_refuses_an_unavailable_alias_before_updating(self) -> None:
+        info = {'key_alias': MODULE.OWNER, 'user_id': MODULE.OWNER,
+                'models': ['automation-moe'],
+                'object_permission': {'mcp_access_groups': ['all-harness-mcps']}}
+        responses = [BytesIO(json.dumps({'info': info}).encode()),
+                     BytesIO(b'{"data":[{"id":"automation-moe"}]}')]
+        variables = {'digest': 'a' * 64, 'owner': MODULE.OWNER, 'models': MODULE.MODELS,
+                     'mode': 'apply'}
+        with patch('urllib.request.urlopen', side_effect=responses) as request, \
+             patch.object(builtins, 'open'), self.assertRaises(SystemExit) as result:
+            exec(MODULE.RECONCILE_SCRIPT, variables)
+        self.assertEqual(result.exception.code, 42)
+        self.assertEqual(request.call_count, 2)
 
 
 if __name__ == "__main__":

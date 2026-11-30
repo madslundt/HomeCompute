@@ -240,6 +240,9 @@ sudo python3 scripts/setup-hermes-mcp.py --revision FULL_SHA \
   --export-openbot-maintenance-credential
 ```
 
+If provisioning reports a guest delivery failure, follow its revocation and
+guest file status before retrying. A retry requires an unused key path.
+
 In **home-core-operator** Provider settings, add a custom OpenAI-compatible
 provider using `https://llm.home.arpa/v1`, model `automation-moe`, and this
 dedicated key. The same key is required for the isolated maintenance MCP alias.

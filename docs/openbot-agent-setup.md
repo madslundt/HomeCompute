@@ -152,7 +152,9 @@ primary and the single backup in the signed-in owner client after changes.
 
 The HomeCompute [managed model routing runbook](https://github.com/madslundt/HomeCompute/blob/master/deploy/control-plane/agent-routing.md)
 describes the dedicated LiteLLM credentials and automatic fallback for role
-aliases. The `agent-researcher` alias uses Sol High followed by Astra High.
+aliases. The aliases require a release with managed model routing. Verify they
+appear in the deployed catalog before switching any client. The `agent-researcher`
+alias uses Sol High followed by Astra High.
 Enroll OpenBot Researcher with its own model-only connection and test a fresh
 public or synthetic turn before replacing its existing direct alias. Clear
 OpenBot's backup list when adopting a managed alias so LiteLLM owns retries.
@@ -178,8 +180,8 @@ review, and **Hermes** provides local personal assistance from the existing
 embedded profile.
 
 Use the existing separate **Hermes owner** agent for private Aula and
-Home Assistant questions. It runs in `hermes-personal-v23` with the local
-`automation-moe` model at xhigh, the `day-plan` and `homecompute-household`
+Home Assistant questions. The [Hermes runbook](../deploy/hermes/README.md)
+selects `hermes-personal-v2`. It uses the `day-plan` and `homecompute-household`
 skills, and its own `hermes-owner` HomeCompute MCP credential. Its verified
 tool surface includes Aula reads, calendar and task tools, Home Assistant status
 and bounded proposals; Home Assistant execution still uses its separate review
@@ -191,7 +193,7 @@ showed GitHub and Context7 among connected apps. Per-agent grants and the exact
 effective scope of these connections were not verified; treat server-level
 connections as potentially shared until OpenBot demonstrates otherwise. Adding
 the personal HomeCompute MCP there could expose it to Researcher. Keep private
-service tools in `hermes-personal-v23` until OpenBot supports and verifies
+service tools in the separate Hermes owner runtime until OpenBot supports and verifies
 per-agent tool grants or a separate isolated server is qualified. The private
 Hermes owner assistant and the embedded OpenBot Hermes agent have separate
 data, tools and histories.

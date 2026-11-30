@@ -28,6 +28,13 @@ class RetiredIngressTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'canonical-office-source-shape'):
             m.office_patch('', '', caddy, homepage)
 
+    def test_retired_dashboard_has_no_host_proxy_or_firewall_rule(self):
+        host = (ROOT / 'hosts/home-core/default.nix').read_text()
+        caddy = (ROOT / 'deploy/control-plane/Caddyfile').read_text()
+        self.assertNotIn('homecompute-openclaw-dashboard-', host)
+        self.assertNotRegex(host, r'iptables -w -(A|I) INPUT[^\n]*\\\n[^\n]*--dport 18792\b')
+        self.assertNotIn('reverse_proxy 172.28.200.1:18792', caddy)
+
 
 if __name__ == '__main__':
     unittest.main()
