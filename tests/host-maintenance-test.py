@@ -94,6 +94,29 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual({row['component'] for row in rows}, {row['container'] for row in snapshot['containers']})
         self.assertEqual([row['status'] for row in rows], ['current', 'review', 'delegated'])
 
+    def test_stable_channel_refuses_numeric_prereleases_and_binds_the_candidate_digest(self):
+        tracking = policy()
+        tracking['containers']['service']['tracked_tag'] = 'stable'
+        registry = Mock()
+        registry.platform.side_effect = lambda ref, tag, *platform: NEW if tag == 'stable' else OLD
+        registry.manifest.side_effect = lambda *args: ((NEW if args[-1] == '1.2.4' else OLD)['index_digest'], {})
+        with patch.object(sources, 'image_tags', return_value=['1.2.4', '1.3.0', '2.0.0']):
+            row, = sources.discover('home-core', tracking, inventory=inventory(), registry_factory=lambda **_: registry)
+        self.assertEqual(row['candidate'], '1.2.4')
+        self.assertTrue(row['candidate_ref'].endswith(':1.2.4@' + NEW['index_digest']))
+        self.assertNotIn('major_candidate', row)
+        registry.platform.side_effect = None
+        registry.platform.return_value = OLD
+        with patch.object(sources, 'image_tags') as tags:
+            row, = sources.discover('home-core', tracking, inventory=inventory(), registry_factory=lambda **_: registry)
+            tags.assert_not_called()
+        self.assertEqual(row['status'], 'current')
+        registry.platform.return_value = None
+        registry.platform.side_effect = lambda ref, tag, *platform: NEW if tag == 'stable' else OLD
+        with patch.object(sources, 'image_tags', return_value=['1.3.0']):
+            row, = sources.discover('home-core', tracking, inventory=inventory(), registry_factory=lambda **_: registry)
+        self.assertEqual((row['status'], row['reason']), ('review', 'stable_channel_version_unproven'))
+
     def test_selection_preserves_variant_and_separates_unstable_major(self):
         _, routine, major = sources.choose_tags('1.2.3-alpine',
             ['1.2.3-alpine', '1.4.0-alpine', '2.0.0-alpine', '9.0.0-debian', '1.9.0-rc1-alpine'])
@@ -144,7 +167,8 @@ class SchedulerTest(unittest.TestCase):
         return SimpleNamespace(register=Mock(return_value={'plan_id': 'p', 'policy': {'updates': []},
             'classification': {'classification': classification, 'approval_required': classification in {'major', 'review'}},
             'requires_approval': approval}), run=Mock(return_value={'status': result}),
-            runner=Mock(return_value=subprocess.CompletedProcess([], 0)), clock=lambda: 1000)
+            runner=Mock(return_value=subprocess.CompletedProcess([], 0)), clock=lambda: 1000,
+            local_target='home-core', status=Mock(return_value={}))
 
     def test_only_routine_unheld_plan_executes_and_marker_precedes_effect(self):
         for classification, approval, expected in [('major', False, 'approval_required'),
@@ -176,6 +200,28 @@ class SchedulerTest(unittest.TestCase):
             self.assertEqual(attempts['service']['status'], 'executing')
             self.assertEqual(host.execute(controller, Path('fresh-plan'), 'service', 'docker', attempts)['status'], 'blocked')
             self.assertEqual(controller.run.call_count, 1)
+
+    def test_fresh_docker_plan_requires_reconciliation_for_the_same_target_and_service(self):
+        controller = self.controller()
+        attempts = {'service': {'status': 'uncertain', 'plan_id': 'old'}}
+        policy = {'operation': 'update', 'target': 'home-core', 'updates': [{'component': 'service'}]}
+        controller.status.side_effect = ValueError('missing old receipt')
+        self.assertTrue(host.held_attempt(controller, attempts, 'service', 'docker'))
+        controller.status.side_effect = None
+        for unrelated in (
+            dict(policy, target='home-spark'),
+            dict(policy, updates=[{'component': 'other-service'}]),
+            dict(policy, operation='fix'),
+        ):
+            controller.status.return_value = {'status': 'reconciled', 'policy': unrelated}
+            self.assertTrue(host.held_attempt(controller, attempts, 'service', 'docker'))
+        controller.status.return_value = {'status': 'reconciled', 'policy': policy}
+        self.assertFalse(host.held_attempt(controller, attempts, 'service', 'docker'))
+        with patch.object(host, 'write'):
+            row = host.execute(controller, Path('fresh-plan'), 'service', 'docker', attempts)
+        self.assertEqual(row['status'], 'succeeded')
+        controller.run.assert_called_once_with('p')
+        self.assertEqual(attempts['service'], {'status': 'succeeded', 'plan_id': 'p'})
 
     def test_all_failure_paths_retain_independent_tool_coverage(self):
         core = host.package_rows('home-core', self.controller(), {'nixos': {'status': 'uncertain'}}, False)

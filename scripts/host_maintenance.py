@@ -57,6 +57,27 @@ def public_item(item):
     return value
 
 
+def held_attempt(controller, attempts, component, kind):
+    previous = attempts.get(component, {})
+    if previous.get('status') not in {'executing', 'failed', 'uncertain'}:
+        return False
+    if kind != 'docker':
+        return True
+    try:
+        receipt = controller.status(previous['plan_id'])
+    except (KeyError, OSError, RuntimeError, ValueError):
+        return True
+    policy = receipt.get('policy', {})
+    updates = policy.get('updates', [])
+    return not (
+        receipt.get('status') == 'reconciled'
+        and policy.get('operation') == 'update'
+        and policy.get('target') == controller.local_target
+        and len(updates) == 1
+        and updates[0].get('component') == component
+    )
+
+
 def execute(controller, plan, component, kind, attempts, *, check_only=False):
     """Exact controller approval, one-attempt marking, no retry of unknown effects."""
     receipt = controller.register(plan)
@@ -71,8 +92,7 @@ def execute(controller, plan, component, kind, attempts, *, check_only=False):
         return dict(row, status='review', reason='version_review_required')
     if check_only:
         return dict(row, status='available', reason='check_only')
-    previous = attempts.get(component, {})
-    if previous.get('status') in {'executing', 'failed', 'uncertain'}:
+    if held_attempt(controller, attempts, component, kind):
         return dict(row, status='blocked', reason='operator_reconciliation_required')
     attempts[component] = {'status': 'executing', 'plan_id': receipt['plan_id']}
     write(STATE / 'attempts.json', attempts)
@@ -158,7 +178,7 @@ def docker_rows(host, controller, attempts, tracking, check_only):
         if item['status'] != 'available':
             rows.append(public_item(item)); continue
         name = item['component']
-        if attempts.get(name, {}).get('status') in {'executing', 'failed', 'uncertain'}:
+        if held_attempt(controller, attempts, name, 'docker'):
             rows.append({'component': name, 'kind': 'docker', 'status': 'blocked', 'reason': 'operator_reconciliation_required'})
             continue
         if check_only:

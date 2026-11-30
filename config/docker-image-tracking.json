@@ -49,7 +49,7 @@
           "source_lane": "source_pin"
         },
         "homecompute-automation-n8n-1": {
-          "tracked_tag": "latest",
+          "tracked_tag": "stable",
           "source_lane": "registry"
         },
         "homecompute-openclaw-communication-private-relay-1": {

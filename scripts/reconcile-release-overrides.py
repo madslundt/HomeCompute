@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Retain verified maintenance history after its live settings enter Git source.
 
-Root-only, read-only plan by default. No container or application settings change.
-The reviewed apply archives guards; it never deletes maintenance records or data.
+Root-only, read-only plan by default. The reviewed apply archives guards and
+reconciles the selected runtime image pin while preserving running containers.
 """
 import argparse
 from contextlib import ExitStack
@@ -20,10 +20,16 @@ MATTERMOST_ENV = Path('/srv/state/mattermost/runtime.env')
 
 TARGETS = {
     'homecompute-automation-n8n-1': ('config/automation.env.example', 'N8N_IMAGE'),
+    'homecompute-control-plane-litellm-1': ('config/control-plane.env.example', 'LITELLM_IMAGE'),
     'homecompute-homepage-homepage-1': ('config/homepage.env.example', 'HOMEPAGE_IMAGE'),
     'homecompute-immich-redis-1': ('config/immich.env.example', 'IMMICH_VALKEY_IMAGE'),
     'homecompute-mattermost-mattermost-1': ('config/mattermost.env.example', 'MATTERMOST_IMAGE'),
     'home-core-piper-tts': ('config/piper-tts.env.example', 'PIPER_IMAGE'),
+}
+
+CORE_COMPONENTS = {
+    'n8n': ('homecompute-automation-n8n-1', Path('/etc/homecompute/automation.env')),
+    'litellm': ('homecompute-control-plane-litellm-1', Path('/etc/homecompute/control-plane.env')),
 }
 
 
@@ -53,15 +59,15 @@ def inspect(kind, target):
     return rows[0]
 
 
-def image_environment(data, image):
+def image_environment(data, image, key='MATTERMOST_IMAGE'):
     lines = data.decode().splitlines(keepends=True)
-    matches = [i for i, line in enumerate(lines) if line.startswith('MATTERMOST_IMAGE=')]
+    matches = [i for i, line in enumerate(lines) if line.startswith(key + '=')]
     if len(matches) != 1:
-        raise ValueError('one existing Mattermost image setting required')
+        raise ValueError('one existing runtime image setting required')
     i = matches[0]
     ending = '\r\n' if lines[i].endswith('\r\n') else '\n' if lines[i].endswith('\n') else ''
     old = lines[i].strip().split('=', 1)[1]
-    lines[i] = 'MATTERMOST_IMAGE=' + image + ending
+    lines[i] = key + '=' + image + ending
     return old, ''.join(lines).encode()
 
 
@@ -80,9 +86,10 @@ def atomic_environment(path, data):
         Path(temporary).unlink(missing_ok=True)
 
 
-def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0):
+def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0, *, component=None):
     docker = state / 'homecompute-docker-maintenance'
     homepage = state / 'homecompute/homepage-maintenance'
+    selected = CORE_COMPONENTS[component] if component else None
     inputs, markers, containers, records = {}, [], {}, {}
 
     def read(path):
@@ -91,10 +98,16 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0):
         return data
 
     for path in sorted(docker.glob('*.active')):
-        marker = json.loads(read(path))
+        data = regular(path, owner)
+        marker = json.loads(data)
+        if selected and marker.get('container') != selected[0]:
+            continue
+        inputs[str(path)] = digest(data)
         identity = path.stem
         if not re.fullmatch('[a-f0-9]{32}', identity) or set(marker) != {'candidate', 'container'} or marker['container'] not in TARGETS:
             raise ValueError('unknown maintenance guard requires separate reconciliation')
+        if not selected and marker['container'] == CORE_COMPONENTS['litellm'][0]:
+            raise ValueError('reconcile the LiteLLM runtime pin with --component litellm first')
         record = json.loads(read(docker / (identity + '.json')))
         if (record['status'] != 'complete' or record['host'] != 'home-core' or record['id'] != identity
                 or record['container'] != marker['container'] or record['candidate'] != marker['candidate']):
@@ -104,7 +117,9 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0):
 
     homepage_config = homepage / 'active-config.json'
     targets = {record['container'] for record in records.values()}
-    homepage_overridden = homepage_config.exists() or homepage_config.is_symlink()
+    homepage_overridden = not selected and (homepage_config.exists() or homepage_config.is_symlink())
+    if selected:
+        targets.add(selected[0])
     if homepage_overridden:
         targets.add('homecompute-homepage-homepage-1')
     for name in sorted(targets):
@@ -120,14 +135,14 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0):
             raise ValueError('healthy running container must match the published source image')
         containers[name] = {'id': row['Id'], 'image': image, 'source_image': values[0],
                             'configuration_sha256': digest(canonical([row['Config'], row['HostConfig'], row['Mounts']]))}
-        selected = [r for r in records.values() if r['container'] == name]
-        for record in selected:
+        history = [r for r in records.values() if r['container'] == name]
+        for record in history:
             current, seen = record['candidate_image'], set()
             while current != image:
                 if current in seen:
                     raise ValueError('cyclic maintenance history refused')
                 seen.add(current)
-                successors = [r for r in selected if r['old']['Image'] == current]
+                successors = [r for r in history if r['old']['Image'] == current]
                 if len(successors) != 1:
                     raise ValueError('superseded marker must lead to the exact live image')
                 current = successors[0]['candidate_image']
@@ -144,31 +159,33 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0):
                    and m['Destination'] == '/app/config/services.yaml' and not m['RW'] for m in mounts):
             raise ValueError('exact read-only Homepage override mount required')
         markers.append({'path': str(homepage_config), 'archive': 'homepage/' + homepage_config.name})
-    if (homepage / 'active-image.json').exists() or (homepage / 'active-image.json').is_symlink():
+    if not selected and ((homepage / 'active-image.json').exists() or (homepage / 'active-image.json').is_symlink()):
         raise ValueError('separate approved Homepage image override requires review')
     update = None
-    if 'homecompute-mattermost-mattermost-1' in targets:
-        runtime = read(MATTERMOST_ENV)
-        pin = containers['homecompute-mattermost-mattermost-1']['source_image']
-        old, projected = image_environment(runtime, pin)
+    runtime_name, runtime_path = selected or ('homecompute-mattermost-mattermost-1', MATTERMOST_ENV)
+    if runtime_name in targets:
+        key = TARGETS[runtime_name][1]
+        runtime = read(runtime_path)
+        pin = containers[runtime_name]['source_image']
+        old, projected = image_environment(runtime, pin, key)
         if projected != runtime:
             old_image = inspector('image', old)['Id']
-            if not any(r['container'] == 'homecompute-mattermost-mattermost-1' and r['old']['Image'] == old_image for r in records.values()):
-                raise ValueError('Mattermost runtime image differs from retained maintenance baseline')
-            update = {'path': str(MATTERMOST_ENV), 'image': pin, 'sha256': digest(projected)}
+            if not any(r['container'] == runtime_name and r['old']['Image'] == old_image for r in records.values()):
+                raise ValueError('runtime image differs from retained maintenance baseline')
+            update = {'path': str(runtime_path), 'key': key, 'image': pin, 'sha256': digest(projected)}
     result = {'schema_version': 1, 'source': str(source), 'inputs': inputs, 'containers': containers,
               'markers': markers, 'runtime_update': update}
     result['plan_sha256'] = digest(canonical(result))
     return result
 
 
-def apply(source, expected, state=Path('/var/lib'), inspector=inspect, owner=0):
+def apply(source, expected, state=Path('/var/lib'), inspector=inspect, owner=0, *, component=None):
     with ExitStack() as stack:
         for path in (state / 'homecompute/deploy.lock', state / 'homecompute-docker-maintenance/operation.lock'):
             regular(path, owner)
             handle = stack.enter_context(path.open('r+'))
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        reviewed = plan(source, state, inspector, owner)
+        reviewed = plan(source, state, inspector, owner, component=component)
         if reviewed['plan_sha256'] != expected:
             raise ValueError('reviewed plan changed; no guards archived')
         if not reviewed['markers'] and not reviewed['runtime_update']:
@@ -186,11 +203,12 @@ def apply(source, expected, state=Path('/var/lib'), inspector=inspect, owner=0):
                 original_environment = regular(path, owner)
                 if digest(original_environment) != reviewed['inputs'][str(path)]:
                     raise ValueError('runtime environment changed during retirement')
-                backup = archive / 'mattermost-runtime.before'
+                backup = archive / ((component or 'mattermost') + '-runtime.before')
                 with backup.open('xb') as stream:
                     os.chmod(backup, 0o600)
                     stream.write(original_environment)
-                _, projected = image_environment(original_environment, reviewed['runtime_update']['image'])
+                update = reviewed['runtime_update']
+                _, projected = image_environment(original_environment, update['image'], update['key'])
                 atomic_environment(path, projected)
                 environment_written = True
             for marker in reviewed['markers']:
@@ -218,13 +236,15 @@ def apply(source, expected, state=Path('/var/lib'), inspector=inspect, owner=0):
                     raise RuntimeError('outside runtime environment edit preserved; inspect retained backup')
                 atomic_environment(path, original_environment)
             raise
+        runtime_result = (component or 'mattermost') + '_runtime_pin_reconciled'
         return {'archived': len(moved), 'plan_sha256': expected, 'receipt': str(receipt), 'containers_changed': False,
-                'mattermost_runtime_pin_reconciled': original_environment is not None}
+                runtime_result: original_environment is not None}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--revision', required=True)
+    parser.add_argument('--component', choices=sorted(CORE_COMPONENTS))
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--expected-plan-sha256')
     args = parser.parse_args()
@@ -241,7 +261,8 @@ def main():
     if git('rev-parse', 'HEAD') != args.revision or git('status', '--porcelain', '--untracked-files=all'):
         raise ValueError('clean exact source checkout required')
     subprocess.run(['git', '-C', str(source), 'merge-base', '--is-ancestor', args.revision, 'origin/master'], check=True)
-    result = apply(source, args.expected_plan_sha256) if args.apply else plan(source)
+    result = (apply(source, args.expected_plan_sha256, component=args.component)
+              if args.apply else plan(source, component=args.component))
     print(json.dumps(result, indent=2))
 
 

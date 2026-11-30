@@ -138,6 +138,37 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(self.runtime.read_bytes(), module.image_environment(before, reviewed['runtime_update']['image'])[1])
         self.assertEqual((Path(result['receipt']).parent / 'mattermost-runtime.before').read_bytes(), before)
 
+    def test_targeted_reconciliation_preserves_other_guards_and_runtime_settings(self):
+        for component, (name, _) in module.CORE_COMPONENTS.items():
+            with self.subTest(component=component):
+                runtime = self.root / (component + '.env')
+                _, key = module.TARGETS[name]
+                old_image = 'sha256:' + '8' * 64
+                old = 'example.invalid/' + component + ':1.2.2@' + old_image
+                self.images[old] = {'Id': old_image}
+                before = ('RETAINED_SETTING=value\n' + key + '=' + old + '\n').encode()
+                runtime.write_bytes(before)
+                self.marker('8' * 32, self.rows[name]['Image'], old_image, name)
+                if component == 'litellm':
+                    with self.assertRaisesRegex(ValueError, '--component litellm'):
+                        self.plan()
+                other = 'homecompute-mattermost-mattermost-1'
+                self.marker('9' * 32, self.rows[other]['Image'], old_image, other)
+                other_guard = self.docker / ('9' * 32 + '.active')
+                other_bytes = other_guard.read_bytes()
+                unselected = self.homepage / 'active-config.json'
+                unselected_bytes = unselected.read_bytes()
+                with patch.dict(module.CORE_COMPONENTS, {component: (name, runtime)}):
+                    args = (self.source, self.state, self.inspect, os.getuid())
+                    reviewed = module.plan(*args, component=component)
+                    self.assertEqual(set(reviewed['containers']), {name})
+                    result = module.apply(self.source, reviewed['plan_sha256'], *args[1:], component=component)
+                    self.assertTrue(result[component + '_runtime_pin_reconciled'])
+                    self.assertEqual(runtime.read_bytes(), module.image_environment(before, self.rows[name]['Config']['Image'], key)[1])
+                    self.assertEqual((Path(result['receipt']).parent / (component + '-runtime.before')).read_bytes(), before)
+                    self.assertEqual(unselected.read_bytes(), unselected_bytes)
+                    self.assertEqual(other_guard.read_bytes(), other_bytes)
+
     def test_runtime_pin_is_restored_when_guard_archival_fails(self):
         prior = 'sha256:' + 'f' * 64
         old = 'example.invalid/mattermost:1.2.2@' + prior

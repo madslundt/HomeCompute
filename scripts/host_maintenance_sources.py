@@ -12,6 +12,8 @@ TAG_VERSION = re.compile(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)([
 UNSTABLE = re.compile(r'(?:^|[-_.])(?:rc|alpha|beta|dev|nightly|preview|canary)(?:[0-9_.-]|$)', re.I)
 DELEGATED = {'homecompute-automation-aula-mcp-1', 'homecompute-automation-tilbudstrolden-mcp-1'}
 MAX_TAGS = 12000
+STABLE_CHANNELS = {'stable', 'main-stable'}
+MAX_CHANNEL_CANDIDATES = 32
 
 
 def version_tag(tag):
@@ -24,17 +26,19 @@ def version_tag(tag):
     return {'version': '.'.join(map(str, numbers)), 'numbers': numbers, 'suffix': match[4] or '', 'tag': tag}
 
 
+def newer_tags(installed, tags):
+    if not isinstance(tags, list) or len(tags) > MAX_TAGS:
+        raise ValueError('image_tag_inventory_incomplete')
+    candidates = [value for tag in tags if (value := version_tag(tag)) is not None
+                  and value['suffix'] == installed['suffix'] and value['numbers'] > installed['numbers']]
+    return sorted(candidates, key=lambda value: (value['numbers'], value['tag']))
+
+
 def choose_tags(installed, tags):
     old = version_tag(installed)
     if old is None:
         raise ValueError('installed_version_unproven')
-    if not isinstance(tags, list) or len(tags) > MAX_TAGS:
-        raise ValueError('image_tag_inventory_incomplete')
-    candidates = [value for tag in tags if (value := version_tag(tag)) is not None
-                  and value['suffix'] == old['suffix'] and value['numbers'] > old['numbers']]
-    if not candidates:
-        return old, None, None
-    candidates.sort(key=lambda value: (value['numbers'], value['tag']))
+    candidates = newer_tags(old, tags)
     routine = [value for value in candidates
                if classify_version(old['version'], value['version'], 'semver')['classification'] == 'routine']
     majors = [value for value in candidates
@@ -117,12 +121,13 @@ def discover(host, tracking, *, inventory=None, registry_factory=Registry):
             key = (ref['registry'], ref['repository'])
             if key not in cache:
                 registry = registry_factory(seconds=75)
-                cache[key] = (registry, image_tags(registry, ref))
+                cache[key] = (registry, None)
             registry, tags = cache[key]
             # A readable tag is not proof of the deployed version. Check both
             # daemon provenance and immutable image identity before claiming
             # current or proposing any replacement. Moved tags stay in review.
-            proof = registry.platform(ref, ref['tag'], row['os'], row['architecture'], row.get('variant', ''))
+            platform = (row['os'], row['architecture'], row.get('variant', ''))
+            proof = registry.platform(ref, ref['tag'], *platform)
             digests = row['repo_digests']
             if not isinstance(digests, list) or len(digests) > 64:
                 raise ValueError('image_provenance_unavailable')
@@ -135,24 +140,39 @@ def discover(host, tracking, *, inventory=None, registry_factory=Registry):
             if (not known.intersection(proven) or row.get('image_id') not in proven
                     or ref['digest'] and (ref['digest'] not in known or ref['digest'] not in proven)):
                 raise ValueError('image_provenance_unavailable')
-            old, routine, major = choose_tags(ref['tag'], tags)
-            candidate = routine or major
-            item['installed'] = old['version']
+            item['installed'] = installed['version']
+            channel = rule.get('tracked_tag')
+            stable = registry.platform(ref, channel, *platform) if channel in STABLE_CHANNELS else None
+            if stable == proof:
+                result.append(dict(item, status='current', reason='no_newer_stable_tag'))
+                continue
+            if tags is None:
+                tags = image_tags(registry, ref)
+                cache[key] = (registry, tags)
+            if stable:
+                candidate = next((value for value in reversed(newer_tags(installed, tags)[-MAX_CHANNEL_CANDIDATES:])
+                                  if registry.manifest(*key, value['tag'])[0] == stable['index_digest']), None)
+                if candidate is None:
+                    raise ValueError('stable_channel_version_unproven')
+                manifest, major = stable, None
+            else:
+                _, routine, major = choose_tags(ref['tag'], tags)
+                candidate = routine or major
+                manifest = registry.platform(ref, candidate['tag'], *platform) if candidate else None
             if not candidate:
                 item.update(status='current', reason='no_newer_stable_tag')
             else:
-                manifest = registry.platform(ref, candidate['tag'], row['os'], row['architecture'], row.get('variant', ''))
                 candidate_ref = ref['registry'] + '/' + ref['repository'] + ':' + candidate['tag'] + '@' + manifest['index_digest']
                 item.update(status='available', reason='stable_registry_candidate', candidate=candidate['version'],
                             candidate_ref=candidate_ref, evidence={'installed_tag': ref['tag'], 'candidate_tag': candidate['tag']})
-                if major and routine:
+                if major and major != candidate:
                     item['major_candidate'] = major['version']
         except Exception as error:
             # Registry errors and local images are explicit gaps, never "current".
             reason = str(error)
             item['reason'] = reason if reason in {'image_version_unproven', 'image_provenance_unavailable',
                 'image_tag_inventory_unavailable', 'image_tag_inventory_incomplete',
-                'image_tracking_unavailable', 'source_pin_requires_review'} else 'image_source_unavailable'
+                'image_tracking_unavailable', 'source_pin_requires_review', 'stable_channel_version_unproven'} else 'image_source_unavailable'
         result.append(item)
     return result
 

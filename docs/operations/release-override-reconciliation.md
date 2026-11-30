@@ -67,6 +67,19 @@ rename or changed container restores the moved guards. Interrupted retirement
 leaves the receipt and remaining guards for inspection; never clear those
 remaining guards manually. An already reconciled zero-marker plan is a no-op.
 
+For a targeted n8n or LiteLLM image update completed by the exact-plan Docker
+controller, pass `--component n8n` or `--component litellm` on both the plan and
+apply commands. The tool verifies the running image against its published pin,
+backs up the relevant `/etc/homecompute` environment file, updates its exact
+image line, and archives that service's verified guards. This path leaves the
+other workloads' guard files for their own maintenance.
+
+After checking the old Docker rollback record and the current application
+state and source pin, use the root controller's `reconcile PLAN_ID` on the
+previous uncertain attempt. The daily host updater consults this receipt before
+preparing a fresh plan for that exact service. The Docker attempt record
+continues to prevent replaying the failed image transaction.
+
 Archiving a guard does not deploy a service or claim synchronization. Run the
 normal selected-revision release immediately afterward:
 

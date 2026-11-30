@@ -74,8 +74,10 @@ Use the report's `generated_at` and per-component results to verify each run.
 A successful systemd result means the job finished writing its report. The
 report may still contain package or image failures. Home Core's NixOS candidate
 uses the deployed release's committed files and a private cache under
-`/var/lib/homecompute-host-maintenance/nixos/cache`. Major updates and uncertain
-attempts stay held for review. Spark's DGX OS, kernel, firmware, drivers and
+`/var/lib/homecompute-host-maintenance/nixos/cache`. The updater checks n8n's
+`stable` and LiteLLM's `main-stable` registry channels before accepting a
+numbered image candidate. Major updates and uncertain attempts stay held for
+review. Spark's DGX OS, kernel, firmware, drivers and
 NVIDIA runtime use the vendor-supported maintenance procedure.
 
 Home Core also runs `homecompute-mcp-update.timer` for the Aula and Tilbudstrølden
