@@ -6,8 +6,8 @@ services:
     environment:
       HOMECOMPUTE_NOD_OPENBOT_SCHEDULES: ${NOD_DELEGATION_SCHEDULES_JSON:-}
     volumes:
-      - /var/lib/homecompute-nod/hermes-bridge/src/server/app.ts:/app/src/server/app.ts:ro
-      - /var/lib/homecompute-nod/hermes-bridge/src/server/homecompute-hermes.ts:/app/src/server/homecompute-hermes.ts:ro
-      - /var/lib/homecompute-nod/hermes-bridge/src/server/access.ts:/app/src/server/access.ts:ro
-      - /var/lib/homecompute-nod/hermes-bridge/src/server/thread.ts:/app/src/server/thread.ts:ro
-      - /var/lib/homecompute-nod/hermes-bridge/src/runtime/index.ts:/app/src/runtime/index.ts:ro
+      - /var/lib/homecompute-nod/hermes-bridge/src-v0.10.5/src/server/app.ts:/app/src/server/app.ts:ro
+      - /var/lib/homecompute-nod/hermes-bridge/src-v0.10.5/src/server/homecompute-hermes.ts:/app/src/server/homecompute-hermes.ts:ro
+      - /var/lib/homecompute-nod/hermes-bridge/src-v0.10.5/src/server/access.ts:/app/src/server/access.ts:ro
+      - /var/lib/homecompute-nod/hermes-bridge/src-v0.10.5/src/server/thread.ts:/app/src/server/thread.ts:ro
+      - /var/lib/homecompute-nod/hermes-bridge/src-v0.10.5/src/runtime/index.ts:/app/src/runtime/index.ts:ro

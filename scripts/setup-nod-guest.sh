@@ -3,8 +3,8 @@ set -Eeuo pipefail
 umask 077
 
 action="${1:-}"
-if [[ $# != 1 || ! "$action" =~ ^(install|reconfigure|status|verify|stop|(enable|disable)-(hermes|openbot))$ ]]; then
-  printf 'Usage: sudo bash scripts/setup-nod-guest.sh install|reconfigure|status|verify|stop|enable-hermes|disable-hermes|enable-openbot|disable-openbot\n' >&2
+if [[ $# != 1 || ! "$action" =~ ^(install|upgrade|reconfigure|status|verify|stop|(enable|disable)-(hermes|openbot))$ ]]; then
+  printf 'Usage: sudo bash scripts/setup-nod-guest.sh install|upgrade|reconfigure|status|verify|stop|enable-hermes|disable-hermes|enable-openbot|disable-openbot\n' >&2
   exit 2
 fi
 if [[ $EUID != 0 || $(hostname) != homecompute-nod ]]; then
@@ -13,17 +13,21 @@ if [[ $EUID != 0 || $(hostname) != homecompute-nod ]]; then
 fi
 
 release="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-upstream=/opt/homecompute-nod
+version=0.10.5
+upstream="/opt/homecompute-nod-v$version"
+project_name=homecompute-nod-v0105
+legacy=/opt/homecompute-nod
 state=/var/lib/homecompute-nod
 project="$upstream/deployment/self-host"
-revision=e697ec36504826bb3151907f457e4498fb95cedc
+revision=407cc0526bb99612d37700005ec452c76009edb6
 bridge="$state/hermes-bridge"
+bridge_source="$bridge/src-v$version"
 base_override="$release/deploy/nod/compose.override.yaml"
-base_compose=(docker compose --project-name homecompute-nod
+base_compose=(docker compose --project-name "$project_name"
   --env-file "$project/.env" --env-file "$state/model.env"
   -f "$project/compose.yaml" -f "$base_override")
 
-if [[ $action == install ]]; then
+if [[ $action == install || $action == upgrade ]]; then
   install -d -m 0700 "$state"
   exec 9>"$state/deploy.lock"
   flock -n 9
@@ -37,7 +41,7 @@ if [[ $action == install ]]; then
   if [[ ! -e "$upstream" ]]; then
     scratch="$(mktemp -d /opt/.homecompute-nod.XXXXXX)"
     trap 'rm -rf -- "$scratch"' EXIT
-    git clone --depth 1 --branch nod-v0.7.6 https://github.com/n8n-io/nod.git "$scratch/source"
+    git clone --depth 1 --branch "nod-v$version" https://github.com/n8n-io/nod.git "$scratch/source"
     [[ $(git -C "$scratch/source" rev-parse HEAD) == "$revision" ]]
     mv "$scratch/source" "$upstream"
   fi
@@ -47,9 +51,10 @@ fi
 [[ -z $(git -C "$upstream" status --porcelain --untracked-files=no) ]]
 unset NOD_ENV_FILE NOD_BIND_ADDRESS NOD_PUBLIC_URL NOD_IMAGE_TAG PORT
 unset LLM_PROVIDER LLM_MODEL OPENAI_COMPATIBLE_BASE_URL OPENAI_COMPATIBLE_API_KEY
+export NOD_IMAGE_TAG="homecompute-$version"
 export PORT=4310 NOD_BIND_ADDRESS=10.77.60.2 NOD_PUBLIC_URL=https://nod.home.arpa
 
-if [[ $action == reconfigure || $action == enable-* || $action == disable-* ]]; then
+if [[ $action == stop || $action == reconfigure || $action == enable-* || $action == disable-* ]]; then
   exec 9>"$state/deploy.lock"
   flock -n 9
 fi
@@ -100,6 +105,102 @@ recreate_server() {
     "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 180 server
 }
 
+render_bridge() (
+  local temporary file
+  temporary=$(mktemp -d "$bridge/.render.XXXXXX")
+  trap 'rm -rf -- "$temporary"' EXIT
+  bridge_files=(src/server/app.ts src/server/access.ts src/server/thread.ts src/runtime/index.ts)
+  for file in "${bridge_files[@]}" src/ports/agent.ts; do
+    mkdir -p "$temporary/$(dirname "$file")"
+    git -C "$upstream" show "$revision:$file" > "$temporary/$file"
+  done
+  (cd "$temporary" && git apply --unidiff-zero --check "$release/deploy/nod/hermes-bridge.patch" &&
+    git apply --unidiff-zero "$release/deploy/nod/hermes-bridge.patch")
+  install -m 0444 "$release/deploy/nod/homecompute-hermes.ts" "$temporary/src/server/homecompute-hermes.ts"
+  local files=("${bridge_files[@]}" src/server/homecompute-hermes.ts)
+  if [[ -d "$bridge_source" ]]; then
+    for file in "${files[@]}"; do
+      cmp -s "$temporary/$file" "$bridge_source/$file" || {
+        printf 'Applied Nod bridge sources differ. Inspect the installed bridge before replacing it.\n' >&2
+        exit 1
+      }
+    done
+  else
+    for file in "${files[@]}"; do chmod 0444 "$temporary/$file"; done
+    mv -T "$temporary" "$bridge_source"
+  fi
+)
+
+upgrade_v076() (
+  legacy_pin=e697ec36504826bb3151907f457e4498fb95cedc
+  old_project="$legacy/deployment/self-host"
+  old=(docker compose --project-name homecompute-nod --env-file "$old_project/.env" -f "$old_project/compose.yaml")
+  if [[ -f "$state/upgrade-v$version.complete" ]]; then
+    bash "$release/scripts/setup-nod-guest.sh" verify
+    exit
+  fi
+  [[ $(git -C "$legacy" rev-parse HEAD) == "$legacy_pin" ]]
+  [[ -z $(git -C "$legacy" status --porcelain --untracked-files=no) ]]
+  [[ ! -e "$project/.env" ]]
+  [[ -z $(docker ps --all --quiet --filter "label=com.docker.compose.project=$project_name") ]]
+  [[ -z $(docker volume ls --quiet --filter "label=com.docker.compose.project=$project_name") ]]
+  for image in nod-server nod-workspace nod-browser; do
+    docker image inspect "$image:$NOD_IMAGE_TAG" >/dev/null
+  done
+  if [[ $hermes == yes || $openbot == yes ]]; then render_bridge; fi
+  # Render the new stack before the pause, using the existing private settings.
+  local overrides=(-f "$base_override")
+  if [[ $hermes == yes || $openbot == yes ]]; then
+    overrides+=(-f "$release/deploy/nod/hermes.override.yaml")
+  fi
+  NOD_ENV_FILE="$old_project/.env" docker compose --project-name "$project_name" \
+    --env-file "$old_project/.env" --env-file "$state/model.env" \
+    -f "$project/compose.yaml" "${overrides[@]}" config --quiet
+  idle() {
+    local busy
+    busy=$("${old[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U nod -d nod \
+      -c "SELECT count(*) FROM turns WHERE status IN ('queued','running')")
+    [[ $busy == 0 ]] || { echo 'Nod is processing work. Retry when idle.' >&2; return 1; }
+  }
+  [[ $(docker inspect --format '{{.State.Health.Status}}' homecompute-nod-server-1) == healthy ]]
+  idle
+  recovery=$(mktemp -d "$state/upgrade-v$version.XXXXXX")
+  # Keep the original containers, mounted sources, image tags and volumes for rollback.
+  # Do not create/reconcile that stack from bare upstream Compose.
+  # The EXIT trap invokes this function on every cutover failure.
+  # shellcheck disable=SC2329
+  resume_previous() {
+    local result=$?
+    trap - EXIT HUP INT TERM
+    if [[ -e "$project/.env" ]]; then
+      "${compose[@]}" stop || { echo 'Could not stop the candidate; previous stack remains stopped.' >&2; exit 1; }
+    fi
+    "${old[@]}" start || result=1
+    exit "$result"
+  }
+  trap resume_previous EXIT
+  trap 'exit 1' HUP INT TERM
+  "${old[@]}" stop server
+  idle
+  sh "$old_project/backup.sh" "$recovery/backup"
+  [[ $(< "$recovery/backup/source-commit") == "$legacy_pin" ]]
+  for archive in "$recovery/backup/"*.tar.gz; do gzip -t "$archive"; done
+  "${old[@]}" stop
+  # The upstream restore must run from the exact version that created the backup.
+  # It imports into five new volumes and rewrites only the project name in .env.
+  git -C "$legacy" archive "$legacy_pin" deployment/self-host | tar -x -C "$recovery"
+  restore="$recovery/deployment/self-host"
+  printf '%s\n' "$legacy_pin" > "$restore/source-revision"
+  sh "$restore/restore.sh" "$recovery/backup" "$project_name"
+  install -m 0600 "$restore/.env" "$project/.env"
+  "${compose[@]}" config --quiet
+  "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 300
+  bash "$release/scripts/setup-nod-guest.sh" verify
+  printf '%s\n' "$recovery" > "$state/upgrade-v$version.complete"
+  trap - EXIT HUP INT TERM
+  printf 'Nod upgraded. Retained the original project and a private backup at %s.\n' "$recovery"
+)
+
 prior_hermes=no prior_openbot=no
 [[ ! -f "$bridge/enabled" ]] || prior_hermes=yes
 [[ ! -f "$bridge/openbot-enabled" ]] || prior_openbot=yes
@@ -116,35 +217,24 @@ fi
 
 case "$action" in
   install)
-    COMPOSE_PROJECT_NAME=homecompute-nod sh "$project/setup.sh"
+    if [[ -d "$legacy" && ! -s "$project/.env" ]]; then
+      echo 'Use upgrade for the existing Nod installation.' >&2
+      exit 1
+    fi
+    if [[ $hermes == yes || $openbot == yes ]]; then render_bridge; fi
+    COMPOSE_PROJECT_NAME="$project_name" sh "$project/setup.sh"
     "${compose[@]}" config --quiet
     "${compose[@]}" up -d --build --wait --wait-timeout 300
+    ;;
+  upgrade)
+    upgrade_v076
     ;;
   reconfigure)
     recreate_server
     ;;
   enable-hermes|enable-openbot)
     configure_bridge "$hermes" "$openbot"
-    temporary=$(mktemp -d "$bridge/.render.XXXXXX")
-    trap 'rm -rf -- "$temporary"' EXIT
-    bridge_files=(src/server/app.ts src/server/access.ts src/server/thread.ts src/runtime/index.ts)
-    for file in "${bridge_files[@]}" src/ports/agent.ts; do
-      mkdir -p "$temporary/$(dirname "$file")"
-      git -C "$upstream" show "$revision:$file" > "$temporary/$file"
-    done
-    (cd "$temporary" && git apply --unidiff-zero --check "$release/deploy/nod/hermes-bridge.patch" &&
-      git apply --unidiff-zero "$release/deploy/nod/hermes-bridge.patch")
-    install -m 0444 "$release/deploy/nod/homecompute-hermes.ts" "$temporary/src/server/homecompute-hermes.ts"
-    for file in "${bridge_files[@]}" src/server/homecompute-hermes.ts; do
-      if [[ $prior_hermes == yes || $prior_openbot == yes ]]; then
-        cmp -s "$temporary/$file" "$bridge/$file" || {
-          printf 'Applied Nod bridge differs from this release. Disable it from its originating release before upgrading.\n' >&2
-          exit 1
-        }
-      else
-        install -D -m 0444 "$temporary/$file" "$bridge/$file"
-      fi
-    done
+    render_bridge
     if ! recreate_server; then
       configure_bridge "$prior_hermes" "$prior_openbot"
       recreate_server
@@ -172,11 +262,41 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 const base = process.env.OPENAI_COMPATIBLE_BASE_URL;
 const headers = { Authorization: `Bearer ${process.env.OPENAI_COMPATIBLE_API_KEY}` };
+assert.equal(process.env.LLM_PROVIDER, 'compatible');
+assert.equal(process.env.LLM_MODEL, 'automation-moe');
+assert.equal(base, 'https://ai.home.arpa:8444/v1');
+const config = await new Promise((resolve, reject) => {
+  const probe = request({
+    hostname: '127.0.0.1', port: 4310, path: '/api/configuration',
+    headers: { Host: 'nod.home.arpa', Authorization: 'Bearer ' + process.env.NOD_AUTH_TOKEN },
+    signal: AbortSignal.timeout(10000),
+  }, (res) => {
+    let body = '';
+    res.setEncoding('utf8');
+    res.on('data', chunk => { body += chunk; });
+    res.on('end', () => resolve({ status: res.statusCode, body }));
+    res.on('error', reject);
+  });
+  probe.on('error', reject);
+  probe.end();
+});
+assert.equal(config.status, 200);
+const selected = JSON.parse(config.body);
+assert.deepEqual([selected.provider, selected.model, selected.llmReady], ['compatible', 'automation-moe', true]);
 const models = await fetch(`${base}/models`, { headers });
 assert.equal(models.status, 200);
 assert.deepEqual((await models.json()).data.map(({id}) => id), ['automation-moe']);
 assert.equal((await fetch(`${base}/models`)).status, 401);
 assert.equal((await fetch(new URL('/healthz', base), { headers })).status, 404);
+const completion = await fetch(base + '/chat/completions', {
+  method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ model: selected.model, messages: [{ role: 'user', content: 'Reply with the single word READY.' }],
+    max_tokens: 256, temperature: 0 }), signal: AbortSignal.timeout(180000),
+});
+assert.equal(completion.status, 200);
+const reply = await completion.json();
+assert.ok(reply.choices?.[0]?.message?.content?.trim());
+console.log('Nod selected the local automation-moe provider and received a chat completion.');
 console.log('Nod server container verified TLS, restricted model discovery and unauthenticated denial.');
 const n8n = 'https://n8n.home.arpa';
 const discovery = await fetch(`${n8n}/.well-known/oauth-protected-resource/mcp-server/http`);

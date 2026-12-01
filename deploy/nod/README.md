@@ -1,6 +1,6 @@
 # Nod on home-core
 
-Nod v0.7.6 runs in its own Ubuntu KVM guest with two vCPUs, 8 GiB RAM and a
+Nod v0.10.5 runs in its own Ubuntu KVM guest with two vCPUs, 8 GiB RAM and a
 60 GiB sparse disk under `/srv/state/nod-vm`. The guest owns its Docker daemon
 because upstream Nod's runtime proxy needs the Docker socket. Set up one owner
 and use public or synthetic data while qualifying the browser and approval
@@ -45,13 +45,59 @@ command and select its existing Wyoming integration in Assist.
    `sudo bash scripts/setup-nod-guest.sh install`, then
    `sudo bash scripts/setup-nod-guest.sh status` and
    `sudo bash scripts/setup-nod-guest.sh verify`. The installer builds a
-   source-pinned release under `/opt/homecompute-nod` and creates its private
+   source-pinned release under `/opt/homecompute-nod-v0.10.5` and creates its private
    Compose environment there. It preserves that environment on retry.
 4. Add the record in [nod-dns.json](../../config/nod-dns.json) to the existing
    UniFi private DNS zone. For an existing Nod install with images built, run
    `sudo bash scripts/setup-nod-guest.sh reconfigure` from the published release
    to replace only the web container. Keep the existing private environment
    and volumes.
+
+## Upgrade an existing v0.7.6 server
+
+Build the three upstream images from a clean checkout on a workstation with
+Docker. This keeps intermediate layers off Home Core. Check physical space on
+Home Core as well as inside the sparse guest before importing. Keep the prior
+images, containers and volumes through verification.
+
+```bash
+git clone --depth 1 --branch nod-v0.10.5 https://github.com/n8n-io/nod.git nod-v0.10.5
+cd nod-v0.10.5
+test "$(git rev-parse HEAD)" = 407cc0526bb99612d37700005ec452c76009edb6
+for service in server browser workspace; do
+  file="Dockerfile.$service"
+  if [ "$service" = server ]; then file=deployment/self-host/Dockerfile; fi
+  image="nod-${service}:homecompute-0.10.5"
+  docker buildx build --platform linux/amd64 --provenance=false --load -f "$file" -t "$image" .
+  docker save "$image" | ssh -o StrictHostKeyChecking=yes -J home-core \
+    -i ~/.ssh/id_ed25519_ai-services-01 nod-operator@10.77.60.2 'sudo -n docker load'
+done
+```
+
+Compare each local and imported image ID with
+`docker image inspect --format '{{.Id}}' IMAGE`. Stage the published
+HomeCompute installer and its `deploy/nod` directory as in the install procedure.
+Run `sudo bash scripts/setup-nod-guest.sh upgrade` in the guest. The upgrade
+waits for the operator to retry if a turn is active. It stops the old writers,
+takes the upstream backup, and restores a copy into the new
+`homecompute-nod-v0105` project before starting v0.10.5. Existing delegate
+credentials and grants carry over. The backup and its access token and Vault key
+stay in a root-only directory under `/var/lib/homecompute-nod`.
+
+The installer checks the authenticated Nod configuration, makes a synthetic
+chat completion with its scoped key on `automation-moe`, and checks the private
+n8n and delegate routes. Confirm the trusted HTTPS page returns 200 and the
+workspaces API returns 401 without a token. Run the normal status, services,
+doctor and drift checks on the workstation.
+
+On a failed cutover the installer stops the candidate and restarts the previous
+containers on their original volumes. It retains candidate data for diagnosis.
+For a later rollback, account for work accepted on the new server first.
+Stop the new project with the new installer's `stop` action. In
+`/opt/homecompute-nod/deployment/self-host`, run
+`sudo docker compose --project-name homecompute-nod start`, then use the
+prior HomeCompute installer's `verify` action. A retry after a partial restore
+requires a fresh target project or explicit recovery of the retained copy.
 
 ## Access and integration
 
@@ -60,7 +106,7 @@ to `https://nod.home.arpa/`. On the phone away from home, connect Tailscale
 and use the existing `home.arpa` split DNS and approved subnet route. Devices
 need to trust the HomeCompute Caddy CA. On a new browser or device, use the
 same owner's `NOD_AUTH_TOKEN` from the guest's private
-`/opt/homecompute-nod/deployment/self-host/.env`. The desktop app uses
+`/opt/homecompute-nod-v0.10.5/deployment/self-host/.env`. The desktop app uses
 **Connect to a server** with the same address and token.
 [Server access and proxy requirements](https://nod.n8n.io/docs/deploy/self-host/#use-an-existing-proxy)
 
@@ -110,7 +156,7 @@ and sign-in there, then poll the same request ID. Nod retains the tasks and
 their results in its existing database. Files and richer responses stay in
 Nod. By design, Telegram remains available for owner chat.
 
-The bridge uses Nod's v0.7.6 background-event path so delegated text does not
+The bridge uses Nod's background-event path so delegated text does not
 become a direct owner instruction in Nod's Trust checker. Nod's standing rules
 still apply. Review those rules before allowing Hermes to submit real tasks.
 Delegated turns and owner-approved continuations see only the delegated
@@ -257,7 +303,7 @@ stay in Nod.
 On the Nod guest, identify the schedule in the private operator terminal:
 
 ```sh
-sudo docker exec homecompute-nod-postgres-1 psql -X -U nod -d nod \
+sudo docker exec homecompute-nod-v0105-postgres-1 psql -X -U nod -d nod \
   -c 'SELECT id, title FROM schedules ORDER BY title;'
 ```
 

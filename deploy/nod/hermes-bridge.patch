@@ -1,14 +1,14 @@
 diff --git a/src/ports/agent.ts b/src/ports/agent.ts
-index f3437c1..608bd50 100644
+index f70375e..8276b9b 100644
 --- a/src/ports/agent.ts
 +++ b/src/ports/agent.ts
-@@ -87,0 +88 @@ export interface RuntimeContext {
+@@ -79,0 +80 @@ export interface RuntimeContext {
 +  delegatedByHomeCompute?: boolean;
 diff --git a/src/runtime/index.ts b/src/runtime/index.ts
-index 2beb342..5dd9f0b 100644
+index f343490..0a7c4b1 100644
 --- a/src/runtime/index.ts
 +++ b/src/runtime/index.ts
-@@ -174,0 +175,30 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+@@ -277,0 +278,30 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 +const delegatedTools = new Set([
 +  'apps',
 +  'manage_apps',
@@ -39,7 +39,7 @@ index 2beb342..5dd9f0b 100644
 +  return true;
 +}
 +
-@@ -666 +696,6 @@ export function createAgentRuntime(dependencies: {
+@@ -891 +921,6 @@ export function createAgentRuntime(dependencies: {
 -      if (dependencies.prepareMemory && !overBudget() && !context.spendingLimitReached) {
 +      if (
 +        !context.delegatedByHomeCompute &&
@@ -47,23 +47,24 @@ index 2beb342..5dd9f0b 100644
 +        !overBudget() &&
 +        !context.spendingLimitReached
 +      ) {
-@@ -682 +717,3 @@ export function createAgentRuntime(dependencies: {
+@@ -907 +942,3 @@ export function createAgentRuntime(dependencies: {
 -      const rootWorkspace = dependencies.workspace.open(context);
 +      const rootWorkspace = dependencies.workspace.open(
 +        context.delegatedByHomeCompute ? { ...context, threadId: sessionId } : context,
 +      );
-@@ -735,0 +773 @@ export function createAgentRuntime(dependencies: {
+@@ -983,0 +1021 @@ export function createAgentRuntime(dependencies: {
 +          .filter((tool) => !context.delegatedByHomeCompute || allowsDelegatedTool(tool.name))
-@@ -769,0 +808,2 @@ export function createAgentRuntime(dependencies: {
+@@ -1020,0 +1059,2 @@ export function createAgentRuntime(dependencies: {
 +                if (context.delegatedByHomeCompute && !allowsDelegatedTool(name, params))
 +                  throw new Error('This action is unavailable to delegated HomeCompute tasks.');
-@@ -1060,0 +1101 @@ export function createAgentRuntime(dependencies: {
-+        ...(context.delegatedByHomeCompute ? { restricted: true } : {}),
+@@ -1458 +1498 @@ export function createAgentRuntime(dependencies: {
+-        ...(context.proactivity ? { restricted: true } : {}),
++        ...(context.proactivity || context.delegatedByHomeCompute ? { restricted: true } : {}),
 diff --git a/src/server/access.ts b/src/server/access.ts
-index 9199b31..18a823a 100644
+index 183a296..5a79ebf 100644
 --- a/src/server/access.ts
 +++ b/src/server/access.ts
-@@ -89 +89,5 @@ export function registerLocalAccess(
+@@ -88 +88,5 @@ export function registerLocalAccess(
 -    if (!hosts.has(request.headers.host || ''))
 +    const bridge =
 +      request.method === 'POST' &&
@@ -71,32 +72,33 @@ index 9199b31..18a823a 100644
 +      request.headers.host === 'homecompute-capabilities.home.arpa';
 +    if (!bridge && !hosts.has(request.headers.host || ''))
 diff --git a/src/server/app.ts b/src/server/app.ts
-index 905935c..f951dcf 100644
+index 16d0931..5003975 100644
 --- a/src/server/app.ts
 +++ b/src/server/app.ts
-@@ -44,0 +45 @@ import { accessKey, registerLocalAccess } from './access.ts';
+@@ -56,0 +57 @@ import { accessKey, registerLocalAccess } from './access.ts';
 +import { registerDelegationBridge } from './homecompute-hermes.ts';
-@@ -263,0 +265 @@ export async function createApp(dependencies: AppDependencies = {}) {
-+  if (!desktopAccess && authToken) registerDelegationBridge(app, () => publicConfiguration().llmReady);
+@@ -364,0 +366,2 @@ export async function createApp(dependencies: AppDependencies = {}) {
++  if (!desktopAccess && authToken)
++    registerDelegationBridge(app, () => publicConfiguration().llmReady);
 diff --git a/src/server/thread.ts b/src/server/thread.ts
-index 24c2acf..b15f109 100644
+index 269c621..311516b 100644
 --- a/src/server/thread.ts
 +++ b/src/server/thread.ts
-@@ -59,0 +60 @@ import { inlineAppResult, noMailCheck, type MailCheck } from './integration-resu
+@@ -81,0 +82 @@ import { inlineAppResult, noMailCheck, type MailCheck } from './integration-resu
 +import { hasWorkspaceFiles } from './integration-files.ts';
-@@ -1510 +1511,5 @@ async function loadMessage(messageId: string | null) {
+@@ -2070 +2071,5 @@ async function loadMessage(messageId: string | null) {
 -async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
 +async function loadTurnContext(
 +  turn: any,
 +  dependencies: ThreadDependencies,
 +  delegatedByHomeCompute = false,
 +) {
-@@ -1525 +1530 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+@@ -2088 +2093 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
 -    loadMessage(sourceMessageId),
 +    loadMessage(delegatedByHomeCompute ? null : sourceMessageId),
-@@ -1536,0 +1542 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+@@ -2102,0 +2108 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
 +       AND (NOT $7::boolean OR u.session_id=$6)
-@@ -1541 +1547,9 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+@@ -2104 +2110,9 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
 -      [ownerId, threadId, sourceMessageId, turn.id, Boolean(turn.background), turn.session_id],
 +      [
 +        ownerId,
@@ -107,37 +109,70 @@ index 24c2acf..b15f109 100644
 +        turn.session_id,
 +        delegatedByHomeCompute,
 +      ],
-@@ -1553,3 +1567,3 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+@@ -2116,3 +2130,3 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
 -    dependencies.accountProfile?.().catch(() => undefined),
 -    dependencies.memoryContext?.().catch(() => ''),
 -    dependencies.learnedSkills?.().catch(() => undefined),
 +    delegatedByHomeCompute ? undefined : dependencies.accountProfile?.().catch(() => undefined),
 +    delegatedByHomeCompute ? undefined : dependencies.memoryContext?.().catch(() => ''),
 +    delegatedByHomeCompute ? undefined : dependencies.learnedSkills?.().catch(() => undefined),
-@@ -1571 +1585 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+@@ -2130,9 +2144,13 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+-    loadConversationLanguage(
+-      pool,
+-      ownerId,
+-      threadId,
+-      undefined,
+-      turn.background ? { turnId: turn.id, sessionId: turn.session_id } : undefined,
+-    ),
+-    pool.query<{ title: string; status: string; createdAt: Date }>(
+-      `SELECT COALESCE(title,action) AS title,status,created_at AS "createdAt" FROM approvals
++    delegatedByHomeCompute
++      ? undefined
++      : loadConversationLanguage(
++          pool,
++          ownerId,
++          threadId,
++          undefined,
++          turn.background ? { turnId: turn.id, sessionId: turn.session_id } : undefined,
++        ),
++    delegatedByHomeCompute
++      ? undefined
++      : pool.query<{ title: string; status: string; createdAt: Date }>(
++          `SELECT COALESCE(title,action) AS title,status,created_at AS "createdAt" FROM approvals
+@@ -2141,2 +2159,2 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+-      [ownerId, threadId],
+-    ),
++          [ownerId, threadId],
++        ),
+@@ -2146 +2164 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
 -    !turn.background && sourceMessageId && dependencies.recall
 +    !delegatedByHomeCompute && !turn.background && sourceMessageId && dependencies.recall
-@@ -1588,2 +1602,4 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+@@ -2162,2 +2180,4 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
 -      notificationRule: preference?.notification_rule ?? defaultPreferences.notificationRule,
 -      rules: preference?.rules ?? defaultPreferences.rules,
 +      notificationRule: delegatedByHomeCompute
 +        ? undefined
 +        : (preference?.notification_rule ?? defaultPreferences.notificationRule),
 +      rules: delegatedByHomeCompute ? undefined : (preference?.rules ?? defaultPreferences.rules),
-@@ -1613 +1629 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+@@ -2183 +2203 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
+-      ...(approvals.rows.length
++      ...(approvals?.rows.length
+@@ -2196,2 +2216,4 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
 -      ...(dependencies.localFiles ? { localFiles: true } : {}),
+-      ...(dependencies.computerUse && preference?.computer_use ? { computerUse: true } : {}),
 +      ...(!delegatedByHomeCompute && dependencies.localFiles ? { localFiles: true } : {}),
-@@ -1706,0 +1723 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
++      ...(!delegatedByHomeCompute && dependencies.computerUse && preference?.computer_use
++        ? { computerUse: true }
++        : {}),
+@@ -2347,0 +2370 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 +  let delegatedByHomeCompute = false;
-@@ -1723 +1740,4 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
--    const plain = !attachments.length && !presentation && !replyFileReferences(source).length;
+@@ -2380,0 +2404,3 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 +    const references = replyFileReferences(source);
 +    if (delegatedByHomeCompute && (references.length || attachments.length || presentation))
 +      throw new Error('Delegated HomeCompute results must be plain text.');
-+    const plain = !attachments.length && !presentation && !references.length;
-@@ -1733 +1752,0 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2442 +2467,0 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 -        const references = replyFileReferences(text);
-@@ -1791 +1810,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2511 +2536,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 -    const taskContext = await dependencies.taskContext?.(ref);
 +    delegatedByHomeCompute = Boolean(
 +      (
@@ -149,28 +184,28 @@ index 24c2acf..b15f109 100644
 +      ).rowCount,
 +    );
 +    const taskContext = delegatedByHomeCompute ? undefined : await dependencies.taskContext?.(ref);
-@@ -1793,2 +1821,3 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2513,2 +2547,3 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 -    const tasks = await dependencies.taskLedger?.(threadId);
 -    const workspacePath = join(dataRoot, 'workspaces', threadId);
 +    const tasks = delegatedByHomeCompute ? undefined : await dependencies.taskLedger?.(threadId);
 +    const workspaceId = delegatedByHomeCompute ? turn.session_id : threadId;
 +    const workspacePath = join(dataRoot, 'workspaces', workspaceId);
-@@ -1807 +1836 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2527 +2562 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 -        await dependencies.writeArtifact(threadId, name, bytes, operation);
 +        await dependencies.writeArtifact(workspaceId, name, bytes, operation);
-@@ -1839,2 +1868,4 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2563,2 +2598,4 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 -    const loaded = await loadTurnContext(turn, dependencies);
 -    const proactivity = await dependencies.proactivity?.(ref, signal);
 +    const loaded = await loadTurnContext(turn, dependencies, delegatedByHomeCompute);
 +    const proactivity = delegatedByHomeCompute
 +      ? undefined
 +      : await dependencies.proactivity?.(ref, signal);
-@@ -1843 +1874 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2599 +2636 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 -    let ownerMessage = turn.source === 'user';
 +    let ownerMessage = !delegatedByHomeCompute && turn.source === 'user';
-@@ -1989,0 +2021 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2781,0 +2819 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 +      delegatedByHomeCompute,
-@@ -2084,0 +2117,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2867,0 +2906,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 +        if (
 +          delegatedByHomeCompute &&
 +          (action === 'CONNECTED_CLI' ||
@@ -180,6 +215,6 @@ index 24c2acf..b15f109 100644
 +          throw new Error(
 +            'Workspace files and command line integrations are unavailable to delegated HomeCompute tasks.',
 +          );
-@@ -2122 +2163 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
+@@ -2932 +2979 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 -        turn.background && !taskContext
 +        delegatedByHomeCompute || (turn.background && !taskContext)
