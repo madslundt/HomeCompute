@@ -1,202 +1,530 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Archive, Bell, BookOpen, Check, CircleHelp, Clock3, FilePlus2, Filter, Inbox, LoaderCircle, LogOut, MoreHorizontal, Pencil, Play, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react'
-import { ApiError, api } from './api'
-import { activeRun, RunEntry, useRunHistory } from './RunHistory'
-import { Automation, AutomationInput, CompletionRule, dayNames, ItemStatus, NotifyWhen, Session, UpdateStyle, updateStyleLabels, notifyWhenLabels, completionRuleLabels } from './types'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  CircleCheck,
+  Clock3,
+  Layers2,
+  LockKeyhole,
+  LogOut,
+  Orbit,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react'
+import AutomationDetails from './AutomationDetails'
+import AutomationEditor from './AutomationEditor'
+import Modal from './Modal'
+import { api, ApiError } from './api'
+import { Brand, cadenceLabel, displayDate, ItemSymbol, StatusBadge } from './automation-display'
+import { Automation, AutomationInput, dayNames, Recipient, Session, updateStyleLabels } from './types'
 
-type FilterStatus = 'All items' | 'Active' | 'Drafts' | 'Resolved' | 'Archived'
-const statusFilters: FilterStatus[] = ['All items', 'Active', 'Drafts', 'Resolved', 'Archived']
-const statusColor: Record<ItemStatus, string> = { Ready: 'green', Draft: 'gray', Resolved: 'blue', Archived: 'gray' }
-const initialInput = (): AutomationInput => ({
-  name: '', task_description: '', current_context: '', success_criteria: '', status: 'Draft', cadence: 'time_slot',
-  days_to_run: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'], time_to_run: 'Morning',
-  update_style: 'briefing', notify_when: 'every_run', completion_rule: 'manual_archive', project: '', tag: '', recipients: [],
-})
-
-function displayDate(value: string | null | undefined) {
-  if (!value) return 'Never run'
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+const filterOptions = {
+  All: 'All items',
+  Ready: 'Active',
+  Draft: 'Drafts',
+  Resolved: 'Resolved',
+  Archived: 'Archived',
+}
+type Filter = keyof typeof filterOptions
+type WorkspaceView = { itemId?: string; editorId?: string }
+const compactQuery = window.matchMedia('(max-width: 62rem)')
+function watchWidth(callback: () => void) {
+  compactQuery.addEventListener('change', callback)
+  return () => compactQuery.removeEventListener('change', callback)
 }
 
-function cadenceLabel(item: Pick<Automation, 'cadence' | 'time_to_run'>) {
-  return item.cadence === 'hourly' ? 'Hourly' : item.time_to_run === 'Morning' ? 'Daily · 07:00' : 'Daily · 21:00'
+function Overview({ items }: { items: Automation[] }) {
+  const active = items.filter(item => item.status === 'Ready')
+  const counts = dayNames.map(day => active.filter(item => item.days_to_run.includes(day)).length)
+  const peak = Math.max(1, ...counts)
+  return (
+    <section className="overview" aria-labelledby="page-title">
+      <div className="intro">
+        <p className="overline">
+          <span />
+          Personal workspace
+        </p>
+        <h1 id="page-title">Automations</h1>
+        <p className="intro-copy">Your scheduled briefings, topics, and system checks.</p>
+        <div className="summary">
+          <span>
+            <Activity />
+            {active.length} active
+          </span>
+          <span>
+            <Clock3 />
+            {active.filter(item => item.cadence === 'hourly').length} hourly
+          </span>
+          <span>
+            <CircleCheck />
+            {items.filter(item => item.status === 'Resolved').length} resolved
+          </span>
+        </div>
+      </div>
+      <figure className="week-chart">
+        <figcaption>
+          <span>
+            <CalendarDays size={16} />
+            Weekly schedule
+          </span>
+          <small>Active items by day</small>
+        </figcaption>
+        <ul>
+          {dayNames.map((day, i) => (
+            <li key={day} aria-label={`${day}: ${counts[i]} active`}>
+              <span aria-hidden="true" className="bar-value">
+                {counts[i]}
+              </span>
+              <span aria-hidden="true" className="bar-track">
+                <span className="bar" style={{ height: `${(counts[i] / peak) * 100}%` }} />
+              </span>
+              <span aria-hidden="true" className="bar-caption">
+                {day.slice(0, 3)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </figure>
+    </section>
+  )
 }
 
-function App() {
-  const [session, setSession] = useState<Session | null>(null)
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [items, setItems] = useState<Automation[]>([])
-  const [recipients, setRecipients] = useState<{ id: string; name: string }[]>([])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [runRefresh, setRunRefresh] = useState(0)
-  const [startingId, setStartingId] = useState<string | null>(null)
-  const [runError, setRunError] = useState('')
-  const [filter, setFilter] = useState<FilterStatus>('All items')
-  const [query, setQuery] = useState('')
-  const [editing, setEditing] = useState<Automation | 'new' | null>(null)
-  const [draft, setDraft] = useState<AutomationInput>(initialInput())
+function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuButton = useRef<HTMLButtonElement>(null)
-  const [showAllRuns, setShowAllRuns] = useState(false)
-
-  const selected = items.find(item => item.id === selectedId) ?? null
-  const refreshItems = useCallback(() => { void api.automations().then(setItems).catch(() => {}) }, [])
-  const history = useRunHistory(session?.authenticated ? selectedId : null, runRefresh, refreshItems)
-  const runs = history?.runs ?? []
-  const currentRun = runs.find(activeRun)
-
-  const visibleItems = useMemo(() => items.filter(item => {
-    const statusMatch = filter === 'All items' || (filter === 'Active' ? item.status === 'Ready' : item.status === filter.slice(0, -1) || item.status === filter)
-    const q = query.trim().toLocaleLowerCase()
-    return statusMatch && (!q || `${item.name} ${item.task_description} ${item.project} ${item.tag}`.toLocaleLowerCase().includes(q))
-  }), [items, filter, query])
-
-  async function loadData(keepSelection = true) {
-    const nextItems = await api.automations()
-    const nextRecipients = await api.recipients().catch(() => [])
-    setItems(nextItems)
-    setRecipients(nextRecipients)
-    setSelectedId(current => keepSelection && current && nextItems.some(item => item.id === current) ? current : nextItems[0]?.id ?? null)
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      onSignedIn(await api.signIn(String(fields.get('username')), String(fields.get('password'))))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not sign in.')
+      setBusy(false)
+    }
   }
+  return (
+    <main className="signin-page">
+      <section className="signin-card">
+        <div className="signin-brand">
+          <Brand />
+          <div aria-hidden="true" className="orbits">
+            <i />
+            <i />
+            <i />
+          </div>
+        </div>
+        <div className="signin-body">
+          <p className="overline">
+            <span />
+            Personal workspace
+          </p>
+          <h1>Automations</h1>
+          <p>Sign in to manage your briefings and system checks.</p>
+          <form onSubmit={submit}>
+            <label className="field">
+              Username
+              <input name="username" autoComplete="username" required />
+            </label>
+            <label className="field">
+              Password
+              <input name="password" type="password" autoComplete="current-password" required />
+            </label>
+            {error && (
+              <p role="alert" className="form-error">
+                {error}
+              </p>
+            )}
+            <button className="primary-button" disabled={busy}>
+              {busy ? 'Signing in…' : 'Sign in'}
+              <ArrowRight size={17} />
+            </button>
+          </form>
+          <small className="signin-foot">
+            <LockKeyhole size={13} /> Private to your home network
+          </small>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
+  const compact = useSyncExternalStore(watchWidth, () => compactQuery.matches)
+  const [items, setItems] = useState<Automation[] | null>(null)
+  const [recipients, setRecipients] = useState<Recipient[]>([])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [view, setView] = useState<WorkspaceView>(() => history.state?.automationView ?? {})
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter>('All')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const refreshAfterRun = useCallback(() => setLoadAttempt(current => current + 1), [])
+  const search = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    api.session().then(async state => { setSession(state); await loadData() }).catch(() => setSession({ authenticated: false }))
+    let current = true
+    Promise.all([api.automations(), api.recipients().catch(() => [])])
+      .then(([list, people]) => {
+        if (current) {
+          setItems(list)
+          setRecipients(people)
+        }
+      })
+      .catch(err => {
+        if (current) setError(err.message)
+      })
+    return () => {
+      current = false
+    }
+  }, [loadAttempt])
+
+  useEffect(() => {
+    const navigate = () => setView(history.state?.automationView ?? {})
+    window.addEventListener('popstate', navigate)
+    return () => window.removeEventListener('popstate', navigate)
   }, [])
 
   useEffect(() => {
-    setShowAllRuns(false)
-    setMenuOpen(false)
-    setRunError('')
-  }, [selectedId])
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 3500)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
-  async function runNow() {
-    if (selected?.status !== 'Ready' || startingId || currentRun) return
-    setMenuOpen(false)
-    menuButton.current?.focus()
-    setStartingId(selected.id)
-    setRunError('')
+  const term = query.trim().toLocaleLowerCase()
+  function matchesSearch(item: Automation) {
+    return [item.name, item.task_description, item.project, item.tag].some(text =>
+      text.toLocaleLowerCase().includes(term),
+    )
+  }
+  const visible = (items ?? []).filter(
+    item => (filter === 'All' || item.status === filter) && matchesSearch(item),
+  )
+  const selected = visible.find(item => item.id === selectedId) ?? visible[0]
+  const sheet = compact && items?.find(item => item.id === view.itemId)
+  const editing = view.editorId === 'new' ? 'new' : items?.find(item => item.id === view.editorId)
+
+  function navigate(next: WorkspaceView, replace = false) {
+    const state = { ...history.state, automationView: next }
+    if (replace) history.replaceState(state, '')
+    else history.pushState(state, '')
+    setView(next)
+  }
+
+  function chooseItem(id: string) {
+    setSelectedId(id)
+    setError('')
+    if (compact || view.itemId) navigate({ itemId: id }, Boolean(view.itemId))
+  }
+
+  function openEditor(editorId: string) {
+    navigate({ ...view, editorId })
+  }
+
+  async function save(draft: AutomationInput) {
+    if (!editing) return
+    const item = editing === 'new' ? await api.create(draft) : await api.update(editing.id, draft)
+    setItems(current => [item, ...(current ?? []).filter(i => i.id !== item.id)])
+    if (filter !== 'All' && filter !== item.status) setFilter('All')
+    if (!matchesSearch(item)) setQuery('')
+    setSelectedId(item.id)
+    if (history.state?.automationView?.editorId === view.editorId) {
+      if (compact && !view.itemId) navigate({ itemId: item.id }, true)
+      else history.back()
+    }
+    setLoadAttempt(current => current + 1)
+    setNotice(editing === 'new' ? 'Automation created' : 'Changes saved')
+  }
+
+  async function remove(item: Automation) {
+    if (!window.confirm(`Delete “${item.name}” and its run history?`)) return
+    setBusy(true)
+    setError('')
     try {
-      await api.runNow(selected.id)
-      setRunRefresh(value => value + 1)
+      await api.delete(item.id)
+      if (history.state?.automationView?.itemId === item.id) history.back()
+      setItems(current => (current ?? []).filter(i => i.id !== item.id))
+      setLoadAttempt(current => current + 1)
+      setNotice('Automation deleted')
     } catch (err) {
-      setRunError(err instanceof Error ? err.message : 'Could not start the run.')
+      setError(err instanceof Error ? err.message : 'Could not delete automation.')
     } finally {
-      setStartingId(null)
+      setBusy(false)
     }
   }
 
-  async function signIn(event: React.FormEvent) {
-    event.preventDefault(); setError(''); setBusy(true)
-    try { const state = await api.signIn(username, password); setSession(state); await loadData(false) }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not sign in.') }
-    finally { setBusy(false) }
-  }
-
   async function signOut() {
-    try { await api.signOut() } catch { /* session expires server-side */ }
-    setSession({ authenticated: false }); setItems([]); setSelectedId(null); setNotice(''); setRunError('')
-  }
-
-  function openNew() { setDraft(initialInput()); setEditing('new'); setError('') }
-  function openEdit(item: Automation) {
-    setDraft({ name: item.name, task_description: item.task_description, current_context: item.current_context, success_criteria: item.success_criteria,
-      status: item.status, cadence: item.cadence, days_to_run: [...item.days_to_run], time_to_run: item.time_to_run, update_style: item.update_style,
-      notify_when: item.notify_when, completion_rule: item.completion_rule, project: item.project, tag: item.tag, recipients: [...item.recipients] })
-    setMenuOpen(false); setEditing(item); setError('')
-  }
-
-  async function save(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError('')
     try {
-      const saved = editing === 'new' ? await api.create(draft) : await api.update(editing!.id, draft)
-      await loadData(); setSelectedId(saved.id); setEditing(null); setNotice(editing === 'new' ? 'Automation created' : 'Changes saved')
-      window.setTimeout(() => setNotice(''), 3000)
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save automation.') }
-    finally { setBusy(false) }
+      await api.signOut()
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        setError(err instanceof Error ? err.message : 'Could not sign out.')
+        return
+      }
+    }
+    history.replaceState(null, '')
+    onSignedOut()
   }
 
-  async function removeSelected() {
-    if (!selected) return
-    if (!window.confirm(`Delete “${selected.name}” and its run history?`)) return
-    setBusy(true)
-    try { await api.delete(selected.id); await loadData(false); setNotice('Automation deleted'); window.setTimeout(() => setNotice(''), 3000) }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not delete automation.') }
-    finally { setBusy(false); setMenuOpen(false) }
-  }
+  const feedback = notice && (
+    <div className="toast" role="status">
+      <Check size={16} />
+      {notice}
+      <button className="icon-button" aria-label="Dismiss message" onClick={() => setNotice('')}>
+        <X size={15} />
+      </button>
+    </div>
+  )
+  const problem = error && (
+    <p className="form-error" role="alert">
+      {error}
+    </p>
+  )
+  const details = (item: Automation) => (
+    <AutomationDetails
+      key={item.id}
+      item={item}
+      busy={busy}
+      onRunSettled={refreshAfterRun}
+      onEdit={() => openEditor(item.id)}
+      onDelete={() => remove(item)}
+    />
+  )
 
-  if (!session) return <div className="loading-screen"><LoaderCircle className="spin" size={24} /> Loading your workspace…</div>
-  if (!session.authenticated) return <main className="signin-page"><section className="signin-card"><div className="brand-mark"><Sparkles size={20} /></div><p className="eyebrow">HOMECOMPUTE · PRIVATE</p><h1>Your updates,<br />in one place.</h1><p className="signin-copy">Manage the briefings and system checks delivered through your Home Assistant Inbox.</p><form onSubmit={signIn} className="signin-form"><label>Username<input autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required /></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>{error && <p className="form-error">{error}</p>}<button className="primary-button full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}<span>→</span></button></form><div className="signin-foot"><ShieldCheck size={15} /> Private to your home network</div></section><div className="signin-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-center"><Sparkles size={38}/></div><div className="art-label">A little more signal.<br/>A lot less noise.</div></div></main>
-
-  return <div className="app-shell">
-    <aside className="rail"><div className="rail-logo"><Sparkles size={20}/></div><span className="rail-icon active" title="Automations"><Activity size={19}/></span><button className="rail-icon" title="Help"><CircleHelp size={19}/></button><div className="rail-bottom"><button className="rail-icon" title="Settings"><Settings2 size={19}/></button><button className="avatar" title={session.username}>{session.username?.slice(0,1).toUpperCase()}</button></div></aside>
-    <aside className="sidebar"><div className="section-heading"><span>YOUR AUTOMATIONS</span><button onClick={openNew} aria-label="Create automation"><Plus size={15}/></button></div>{items.filter(i => i.status === 'Ready').slice(0,5).map(item => <button key={item.id} className={`mini-item ${selectedId === item.id ? 'chosen' : ''}`} onClick={() => setSelectedId(item.id)}><span className={`mini-dot ${item.cadence === 'hourly' ? 'dot-hourly' : ''}`}/><span>{item.name}</span></button>)}{!items.some(i => i.status === 'Ready') && <p className="empty-mini">Ready items will appear here.</p>}<div className="sidebar-spacer"/><div className="sidebar-note"><div className="note-icon"><BookOpen size={15}/></div><div><strong>Keep your signal clear</strong><p>Small, focused updates make it easier to see what matters.</p></div></div><button className="account-button" onClick={signOut}><LogOut size={15}/> Sign out</button></aside>
-    <main className="main-pane"><header className="topbar"><div className="breadcrumbs"><span>Workspace</span><span className="crumb-sep">/</span><strong>Automations</strong></div><div className="top-actions"><span className="private-label"><span/> Private workspace</span><button className="primary-button" onClick={openNew}><Plus size={16}/> New automation</button></div></header>
-      <div className="page-content"><div className="page-heading"><div><p className="eyebrow">YOUR PERSONAL SIGNAL</p><h1>Automations</h1><p className="page-subtitle">Briefings, topics and system checks—organized around what matters to you.</p></div><div className="summary-pill"><span className="summary-pulse"/><strong>{items.filter(i=>i.status==='Ready').length}</strong> active</div></div>
-        <section className="overview-strip"><div className="overview-stat"><span className="stat-icon blue"><Activity size={16}/></span><div><strong>{items.filter(i=>i.status==='Ready').length}</strong><span>Running</span></div></div><div className="overview-separator"/><div className="overview-stat"><span className="stat-icon green"><Check size={16}/></span><div><strong>{items.filter(i=>i.status==='Resolved').length}</strong><span>Resolved</span></div></div><div className="overview-separator"/><div className="overview-stat"><span className="stat-icon amber"><Clock3 size={16}/></span><div><strong>{items.filter(i=>i.cadence==='hourly' && i.status==='Ready').length}</strong><span>Hourly checks</span></div></div><div className="overview-end"><span><Bell size={14}/> Sent through Home Assistant</span></div></section>
-        <div className="content-grid"><section className="list-panel"><div className="list-toolbar"><div className="filter-tabs">{statusFilters.map(tab=><button key={tab} onClick={()=>setFilter(tab)} className={filter===tab?'tab active':'tab'}>{tab}{tab==='All items'&&<span>{items.length}</span>}</button>)}</div><div className="search-wrap"><Search size={15}/><input placeholder="Search automations" value={query} onChange={e=>setQuery(e.target.value)}/><button title="Filters"><Filter size={14}/></button></div></div>
-          <div className="list-head"><span>AUTOMATION</span><span>SCHEDULE</span><span>STATUS</span><span>LAST RUN</span><span/></div>
-          <div className="automation-list">{visibleItems.map(item=><button key={item.id} className={`automation-row ${selectedId===item.id?'row-selected':''}`} onClick={()=>setSelectedId(item.id)}><span className="item-title-cell"><span className={`item-symbol ${item.update_style}`}><Sparkles size={15}/></span><span className="item-title-copy"><strong>{item.name}</strong><small>{item.project || item.tag || item.task_description}</small></span></span><span className="schedule-cell"><Clock3 size={14}/>{cadenceLabel(item)}</span><span><span className={`status-badge ${statusColor[item.status]}`}><i/>{item.status}</span></span><span className="last-run-cell">{displayDate(item.last_run_at)}</span><MoreHorizontal className="row-more" size={17}/></button>)}{visibleItems.length===0&&<div className="empty-list"><div className="empty-illustration"><Activity size={22}/></div><h3>{items.length?'No matching automations':'Start with one useful update'}</h3><p>{items.length?'Try another search or status filter.':'Create a topic briefing, a daily news roundup, or a system check.'}</p>{items.length===0&&<button className="primary-button" onClick={openNew}><Plus size={15}/> Create automation</button>}</div>}</div>
-          <div className="list-footer"><span>Showing {visibleItems.length} of {items.length} automations</span><span><span className="footer-dot"/> Synced just now</span></div>
-        </section>
-        <aside className="detail-panel">{selected?<><div className="detail-top"><div className="detail-type"><span className={`item-symbol ${selected.update_style}`}><Sparkles size={15}/></span><span>{selected.project || selected.tag || 'PERSONAL'}</span><div className="more-wrap" onKeyDown={event => {
-          if (event.key === 'Escape' && menuOpen) {
-            setMenuOpen(false)
-            menuButton.current?.focus()
-          }
-        }}>
-          <button ref={menuButton} className="icon-button" aria-label="Automation actions" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
-            <MoreHorizontal size={19} />
-          </button>
-          {menuOpen && <div className="menu-pop">
-            {selected.status === 'Ready' && <button disabled={Boolean(startingId || currentRun)} onClick={runNow}>
-              <Play size={14} /> Run now
-            </button>}
-            <button onClick={() => openEdit(selected)}><Pencil size={14} /> Edit automation</button>
-            <button className="danger-text" onClick={removeSelected}><Trash2 size={14} /> Delete</button>
-          </div>}
-        </div></div><span className={`status-badge ${statusColor[selected.status]}`}><i/>{selected.status}</span><h2>{selected.name}</h2><p className="detail-description">{selected.task_description}</p>
-          <button className="edit-link" onClick={() => openEdit(selected)}><Pencil size={13} /> Edit details</button>
-          {runError && <p className="inline-warning" role="alert">{runError}</p>}</div>
-          <div className="detail-section"><div className="detail-label"><span>SUCCESS CRITERIA</span><span className="optional-label">{selected.completion_rule==='manual_archive'?'OPTIONAL':'RESOLUTION RULE'}</span></div><div className="criteria-box"><span className="criteria-check"><Check size={13}/></span><p>{selected.success_criteria || 'No success criteria. This item will run until you archive it.'}</p></div></div>
-          {selected.current_context&&<div className="detail-section"><div className="detail-label"><span>WORKING CONTEXT</span><span className="optional-label">MARKDOWN</span></div><p className="context-preview">{selected.current_context}</p></div>}
-          <div className="detail-section"><div className="detail-label"><span>SCHEDULE</span><button className="tiny-edit" onClick={()=>openEdit(selected)}><Pencil size={12}/> Edit</button></div><div className="schedule-card"><div className="schedule-main"><span className="schedule-icon"><Clock3 size={16}/></span><div><strong>{selected.cadence==='hourly'?'Every hour':selected.time_to_run==='Morning'?'Morning briefing':'Evening briefing'}</strong><small>{selected.cadence==='hourly'?'At the top of each hour':selected.time_to_run==='Morning'?'07:00':'21:00'} · Europe/Copenhagen</small></div></div><div className="weekday-chips">{dayNames.map((d,i)=><span key={d} className={selected.days_to_run.includes(d)?'weekday on':'weekday'}>{['M','T','W','T','F','S','S'][i]}</span>)}</div></div></div>
-          <div className="detail-section"><div className="detail-label"><span>DELIVERY</span></div><div className="delivery-card"><span className="delivery-icon"><Inbox size={16}/></span><div><strong>Home Assistant Inbox</strong><small>{selected.recipient_names.length?selected.recipient_names.join(', '):'No current recipient match'}</small></div><span className="delivery-live"/></div><div className="delivery-options"><span>{updateStyleLabels[selected.update_style]}</span><span>{notifyWhenLabels[selected.notify_when]}</span></div></div>
-          <div className="detail-section run-section">
-            <div className="detail-label"><span>{showAllRuns ? 'RUN HISTORY' : 'RECENT RUNS'}</span>
-              {runs.length > 3 && <button className="tiny-edit" onClick={() => setShowAllRuns(value => !value)}>
-                {showAllRuns ? 'Show recent' : 'View all'}
-              </button>}
-            </div>
-            {currentRun?.state === 'queued' && <p className="run-help" role="status">The worker checks for queued runs every minute.</p>}
-            {history?.error && <p className="inline-warning" role="alert">{history.error}</p>}
-            {!history && <p className="no-runs" role="status">Loading runs…</p>}
-            {history && !history.error && !runs.length && <p className="no-runs">No runs yet. Use Run now in the three-dot menu for a Ready automation.</p>}
-            {runs.length > 0 && <ul className="run-list">
-              {runs.slice(0, showAllRuns ? 50 : 3).map(run => <RunEntry key={run.id} run={run} />)}
-            </ul>}
+  return (
+    <>
+      <header className="masthead">
+        <div className="masthead-inner">
+          <Brand />
+          <div className="masthead-account">
+            <span className="private-mark">
+              <LockKeyhole size={13} /> Private workspace
+            </span>
+            <button className="signout" onClick={signOut} aria-label="Sign out">
+              <LogOut size={17} />
+              <span>Sign out</span>
+            </button>
           </div>
-        </>:<div className="detail-empty"><div className="empty-illustration"><Sparkles size={22}/></div><h3>Choose an automation</h3><p>Select an item to see its task, schedule and delivery settings.</p></div>}</aside></div>
-        <footer className="page-footer"><span>HomeCompute · AI automations</span><span><ShieldCheck size={13}/> Your data stays on your home network</span></footer>
-      </div>
-    </main>
-    {notice&&<div className="toast"><Check size={15}/>{notice}<button onClick={()=>setNotice('')}><X size={14}/></button></div>}
-    {editing&&<div className="modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(null)}}><form className="editor-modal" onSubmit={save}><div className="modal-head"><div><p className="eyebrow">{editing==='new'?'NEW AUTOMATION':'EDIT AUTOMATION'}</p><h2>{editing==='new'?'Create an automation':'Edit automation'}</h2></div><button type="button" className="icon-button" onClick={()=>setEditing(null)}><X size={19}/></button></div><div className="modal-body">
-        <label className="field-label">Name<input autoFocus maxLength={160} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} placeholder="e.g. AI and robotics briefing" required/></label>
-        <label className="field-label">Task description<textarea maxLength={12000} rows={4} value={draft.task_description} onChange={e=>setDraft({...draft,task_description:e.target.value})} placeholder="What should this automation keep you updated on? Include the level of detail you want." required/></label>
-        <label className="field-label">Working context <span>Updated after each run</span><textarea maxLength={24000} rows={3} value={draft.current_context} onChange={e=>setDraft({...draft,current_context:e.target.value})} placeholder="Current notes or context for the next update (optional)"/></label>
-        <label className="field-label">Success criteria <span>{draft.completion_rule==='success_criteria'?'Required to resolve automatically':'Optional for items you’ll archive yourself'}</span><textarea maxLength={6000} rows={2} value={draft.success_criteria} onChange={e=>setDraft({...draft,success_criteria:e.target.value})} placeholder="When should this be marked resolved?" required={draft.completion_rule==='success_criteria'}/></label>
-        <div className="two-fields"><label className="field-label">Status<select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value as ItemStatus})}><option>Draft</option><option>Ready</option><option>Resolved</option><option>Archived</option></select></label><label className="field-label">Project / topic<input maxLength={120} value={draft.project} onChange={e=>setDraft({...draft,project:e.target.value})} placeholder="Optional"/></label></div>
-        <fieldset className="field-group"><legend>Schedule</legend><div className="choice-row"><label className={`choice-card ${draft.cadence==='time_slot'?'chosen':''}`}><input type="radio" name="cadence" checked={draft.cadence==='time_slot'} onChange={()=>setDraft({...draft,cadence:'time_slot',time_to_run:draft.time_to_run||'Morning'})}/><Clock3 size={15}/><span><strong>Morning or evening</strong><small>07:00 or 21:00</small></span></label><label className={`choice-card ${draft.cadence==='hourly'?'chosen':''}`}><input type="radio" name="cadence" checked={draft.cadence==='hourly'} onChange={()=>setDraft({...draft,cadence:'hourly',time_to_run:null})}/><Activity size={15}/><span><strong>Hourly</strong><small>At the top of each hour</small></span></label></div>{draft.cadence==='time_slot'&&<div className="slot-toggle"><button type="button" className={draft.time_to_run==='Morning'?'on':''} onClick={()=>setDraft({...draft,time_to_run:'Morning'})}>Morning · 07:00</button><button type="button" className={draft.time_to_run==='Evening'?'on':''} onClick={()=>setDraft({...draft,time_to_run:'Evening'})}>Evening · 21:00</button></div>}<div className="weekday-select">{dayNames.map((day,i)=><button type="button" key={day} className={draft.days_to_run.includes(day)?'day-on':''} onClick={()=>setDraft({...draft,days_to_run:draft.days_to_run.includes(day)?draft.days_to_run.filter(d=>d!==day):[...draft.days_to_run,day]})} title={day}>{['M','T','W','T','F','S','S'][i]}</button>)}</div><p className="field-hint">Times use Europe/Copenhagen. Selected days apply to every schedule.</p>{draft.days_to_run.length===0&&<p className="inline-warning">Select at least one weekday.</p>}</fieldset>
-        <div className="two-fields"><label className="field-label">Update style<select value={draft.update_style} onChange={e=>setDraft({...draft,update_style:e.target.value as UpdateStyle})}>{Object.entries(updateStyleLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label className="field-label">Notify me<select value={draft.notify_when} onChange={e=>setDraft({...draft,notify_when:e.target.value as NotifyWhen})}>{Object.entries(notifyWhenLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label></div>
-        <label className="field-label">When should it stop?<select value={draft.completion_rule} onChange={e=>setDraft({...draft,completion_rule:e.target.value as CompletionRule})}>{Object.entries(completionRuleLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
-        <fieldset className="field-group"><legend>Send to</legend><p className="field-hint recipient-hint">People are loaded from Home Assistant’s active Inbox recipients.</p>{recipients.length?recipients.map(person=><label className="recipient-choice" key={person.id}><input type="checkbox" checked={draft.recipients.includes(person.id)} onChange={e=>setDraft({...draft,recipients:e.target.checked?[...draft.recipients,person.id]:draft.recipients.filter(id=>id!==person.id)})}/><span className="recipient-avatar">{person.name.slice(0,1).toUpperCase()}</span><span>{person.name}</span><span className="recipient-check"><Check size={13}/></span></label>):<p className="inline-warning">No Home Assistant Inbox recipients are available right now.</p>}{recipients.length>0&&draft.recipients.length===0&&<p className="inline-warning">Select at least one recipient.</p>}</fieldset>
-        {error&&<p className="form-error">{error}</p>}
-      </div><div className="modal-foot"><button type="button" className="secondary-button" onClick={()=>setEditing(null)}>Cancel</button><button className="primary-button" disabled={busy}>{busy?<><LoaderCircle size={15} className="spin"/> Saving…</>:<><Check size={15}/> Save automation</>}</button></div></form></div>}
-  </div>
+        </div>
+      </header>
+      <main className="workspace">
+        {!sheet && problem}
+        {!items ? (
+          <div className="load-state">
+            {error ? (
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  setError('')
+                  setLoadAttempt(loadAttempt + 1)
+                }}
+              >
+                Try again
+              </button>
+            ) : (
+              'Loading automations…'
+            )}
+          </div>
+        ) : (
+          <>
+            <Overview items={items} />
+            <div className="workspace-grid">
+              <section className="library panel" aria-labelledby="library-title">
+                <div className="library-head">
+                  <h2 id="library-title">Library</h2>
+                  <button className="primary-button" onClick={() => openEditor('new')}>
+                    <Plus size={17} /> New automation
+                  </button>
+                </div>
+                <div className="library-tools">
+                  <div className="search-wrap">
+                    <Search size={17} />
+                    <input
+                      type="search"
+                      aria-label="Search automations"
+                      placeholder="Search automations"
+                      ref={search}
+                      value={query}
+                      onChange={e => setQuery(e.target.value)}
+                    />
+                    {query && (
+                      <button
+                        className="icon-button"
+                        aria-label="Clear search"
+                        onClick={() => {
+                          setQuery('')
+                          search.current?.focus()
+                        }}
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+                  <label className="filter-select">
+                    <SlidersHorizontal size={15} />
+                    <select
+                      aria-label="Filter by status"
+                      value={filter}
+                      onChange={e => setFilter(e.target.value as Filter)}
+                    >
+                      {Object.entries(filterOptions).map(([v, label]) => (
+                        <option value={v} key={v}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="filter-tabs" role="group" aria-label="Filter by status">
+                    {Object.entries(filterOptions).map(([v, label]) => (
+                      <button key={v} aria-pressed={filter === v} onClick={() => setFilter(v as Filter)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {visible.length > 0 ? (
+                  <>
+                    <div className="list-head" aria-hidden="true">
+                      <span>Automation</span>
+                      <span>Schedule</span>
+                      <span>Status</span>
+                      <span className="column-last">Last run</span>
+                    </div>
+                    <ul className="automation-list">
+                      {visible.map(item => (
+                        <li key={item.id}>
+                          <button
+                            aria-haspopup={compact ? 'dialog' : undefined}
+                            aria-current={!compact && selected?.id === item.id ? 'true' : undefined}
+                            className={`automation-row ${selected?.id === item.id ? 'selected' : ''}`}
+                            onClick={() => chooseItem(item.id)}
+                          >
+                            <ItemSymbol style={item.update_style} />
+                            <span className="row-name">
+                              <strong>{item.name}</strong>
+                              <small>
+                                {item.project || item.tag || updateStyleLabels[item.update_style]}
+                              </small>
+                            </span>
+                            <span className="row-schedule">
+                              <Clock3 size={13} />
+                              {cadenceLabel(item)}
+                            </span>
+                            <StatusBadge status={item.status} />
+                            <span className="column-last row-last">{displayDate(item.last_run_at)}</span>
+                            <ChevronRight size={15} className="row-arrow" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <div className="empty-state">
+                    <span className="empty-icon">{items.length ? <Search /> : <Layers2 />}</span>
+                    <h3>{items.length ? 'No matching automations' : 'Your library is empty'}</h3>
+                    <p>
+                      {items.length
+                        ? 'Try another search or status.'
+                        : 'Create your first briefing or scheduled check.'}
+                    </p>
+                    <button
+                      className="secondary-button"
+                      onClick={() => {
+                        if (items.length) {
+                          setFilter('All')
+                          setQuery('')
+                        } else openEditor('new')
+                      }}
+                    >
+                      {items.length ? 'Clear filters' : 'Create automation'}
+                    </button>
+                  </div>
+                )}
+                <footer className="library-foot">
+                  Showing {visible.length} of {items.length}{' '}
+                  {items.length === 1 ? 'automation' : 'automations'}
+                </footer>
+              </section>
+              {!compact && (
+                <aside className="detail-panel panel" aria-label="Automation details">
+                  {selected ? (
+                    details(selected)
+                  ) : (
+                    <div className="empty-state">
+                      <Orbit size={26} />
+                      <h3>Automation details</h3>
+                      <p>Select an item from the library to see its schedule and activity.</p>
+                    </div>
+                  )}
+                </aside>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+      {sheet && (
+        <Modal label="Automation details" className="detail-dialog" onDismiss={() => history.back()}>
+          <div className="sheet-layout">
+            <header className="sheet-nav">
+              <button onClick={() => history.back()}>
+                <ArrowLeft size={17} /> Automation library
+              </button>
+            </header>
+            <div className="sheet-body">
+              {problem}
+              {details(sheet)}
+            </div>
+            {feedback}
+          </div>
+        </Modal>
+      )}
+      {editing && (
+        <AutomationEditor
+          item={editing === 'new' ? null : editing}
+          recipients={recipients}
+          onClose={() => history.back()}
+          onSave={save}
+        />
+      )}
+      {!sheet && feedback}
+    </>
+  )
 }
 
-export default App
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null)
+  useEffect(() => {
+    let current = true
+    api
+      .session()
+      .then(result => {
+        if (current) setSession(result)
+      })
+      .catch(() => {
+        if (current) setSession({ authenticated: false })
+      })
+    return () => {
+      current = false
+    }
+  }, [])
+  if (!session)
+    return (
+      <main className="load-state" role="status">
+        Loading workspace…
+      </main>
+    )
+  return session.authenticated ? (
+    <Workspace onSignedOut={() => setSession({ authenticated: false })} />
+  ) : (
+    <SignIn onSignedIn={setSession} />
+  )
+}

@@ -9,8 +9,19 @@ transitioning data is a separate operator-approved step.
 
 The website source lives in
 [`deploy/ai-automation-manager`](../../deploy/ai-automation-manager). The
-initial design concept is [here](../../docs/images/ai-automation-manager-concept.png),
-and the implemented dashboard with synthetic sample items is [here](../../docs/images/ai-automation-manager-preview.png).
+[initial concept](../../docs/images/ai-automation-manager-concept.png) and
+[early desktop preview](../../docs/images/ai-automation-manager-preview.png)
+record the original design.
+
+## Using the workspace
+
+On a phone, search the library or use the status picker, then tap an automation
+to see its schedule, delivery settings, and run history. The back arrow returns
+to the same filtered list. The editor keeps its save and cancel controls visible
+while you scroll. On wider screens, the library and details sit side by side.
+
+The weekly schedule counts Ready automations for each selected weekday. An
+hourly check counts once on each day it runs.
 
 ## Fields
 
@@ -155,6 +166,10 @@ because restoration discards later runs.
 ## Checks and rollout state
 
 - Frontend: `npm ci && npm run build` in `deploy/ai-automation-manager`.
+- Responsive browser test: after the frontend build, run
+  `HOMECOMPUTE_REAL_PLAYWRIGHT=1 python3 tests/ai-automation-manager-mobile-test.py`
+  from the repository root with Python Playwright and Chromium installed.
+  It serves the built assets and synthetic API responses inside the browser.
 - Backend syntax: `python3 -m py_compile deploy/ai-automation-manager/backend/app.py`.
 - Backend integration: install the backend requirements and `httpx` in a test
   environment, then run `python3 tests/ai-automation-manager-history.test.py`.
