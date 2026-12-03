@@ -16,7 +16,7 @@ services:
     platform: linux/amd64
     security_opt:
       - no-new-privileges:true
-      - seccomp:../paperclip/codex-seccomp.json
+      - seccomp:/var/lib/homecompute/paseo/seccomp.json
     user: "12074:12074"
     working_dir: /home/paseo/projects
     env_file: ${PASEO_RUNTIME_ENV:-/var/lib/homecompute/paseo/runtime.env}
@@ -40,6 +40,7 @@ services:
       - ./codex-local.toml:/home/paseo/.codex/config.toml:ro
       - ./hermes-code.yaml:/home/paseo/.hermes/config.yaml:ro
       - ./skills:/home/paseo/.agents/skills:ro
+      - ./better-paseo-title-settings.json:/home/paseo/.paseo/plugin-settings/better-paseo/title-generation.json:ro
       - /var/lib/homecompute/paseo/github-projects/snapshots:/run/homecompute/github-projects:ro
     tmpfs: ["/tmp:rw,nosuid,nodev,size=768m,mode=1777"]
     networks:

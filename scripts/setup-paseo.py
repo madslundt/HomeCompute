@@ -153,11 +153,19 @@ def render_settings(models):
     return settings, opencode, codex
 
 
+def render_seccomp():
+    profile = json.loads((ROOT / "deploy/paperclip/codex-seccomp.json").read_text())
+    rules = json.loads((ROOT / "deploy/paseo/chromium-seccomp-rules.json").read_text())
+    profile["syscalls"].extend(rules)
+    return profile
+
+
 def main():
     models = GATEWAY["list_models"]()
-    configs = render_settings(models)
+    configs = (*render_settings(models), render_seccomp())
     provision(models)
-    for filename, config in zip(("config.json", "opencode.json", "codex-models.json"), configs, strict=True):
+    filenames = ("config.json", "opencode.json", "codex-models.json", "seccomp.json")
+    for filename, config in zip(filenames, configs, strict=True):
         write_private_file(STATE / filename, json.dumps(config, indent=2) + "\n",
                            mode=0o640, gid=12074)
     print(f"Verified the dedicated Paseo credential for {len(models)} LiteLLM aliases.")

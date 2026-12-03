@@ -5,8 +5,8 @@ set -Eeuo pipefail
 revision=${1:-}
 action=${2:-apply}
 [[ $# -ge 1 && $# -le 2 && $revision =~ ^[a-f0-9]{40}$ &&
-   ( $action == apply || $action == retire ) ]] || {
-  printf 'Usage: sudo bash scripts/deploy-paseo.sh FULL_SHA [apply|retire]\n' >&2
+   ( $action == apply || $action == apply-runtime || $action == retire ) ]] || {
+  printf 'Usage: sudo bash scripts/deploy-paseo.sh FULL_SHA [apply|apply-runtime|retire]\n' >&2
   exit 2
 }
 [[ $EUID == 0 && $(hostname) == home-core && $(uname -m) == x86_64 ]] || exit 1
@@ -76,6 +76,15 @@ verify_checkout() {
   "${compose[@]}" exec -T paseo python3 /etc/paseo/register-projects.py
 }
 
+verify_better_paseo() {
+  "${compose[@]}" exec -T paseo paseo plugin ls --home /home/paseo/.paseo --json |
+    jq -e 'any(.[]; .id == "better-paseo" and .status == "running")' >/dev/null
+  "${compose[@]}" exec -T paseo node -e '
+    const config = require(process.env.PASEO_HOME + "/plugin-settings/better-paseo/title-generation.json");
+    if (config.version !== 1 || config.values.afterFirstReply !== false) process.exit(1);
+  '
+}
+
 retire() {
   ensure_tailnet
   verify_checkout
@@ -117,28 +126,32 @@ if [[ $action == retire ]]; then
   exit
 fi
 
-for marker in active-image.json active-config.json; do
-  [[ ! -e /var/lib/homecompute/homepage-maintenance/$marker ]] || {
-    printf 'Reconcile the active Homepage maintenance override first.\n' >&2
-    exit 1
-  }
-done
 ensure_tailnet
-old_gateway=$(active_compose_source homecompute-control-plane-caddy-1 control-plane)
-old_homepage=$(active_compose_source homecompute-homepage-homepage-1 homepage)
-# This scoped rollout may only change the private proxy and the dashboard card.
-old_gateway_release=${old_gateway%/deploy/control-plane/compose.yaml}
-old_homepage_release=${old_homepage%/deploy/homepage/compose.yaml}
-git -C "$release" diff --exit-code "${old_gateway_release##*/}" "$revision" -- deploy/control-plane \
-  ':(exclude)deploy/control-plane/Caddyfile' ':(exclude)deploy/control-plane/compose.yaml' \
-  ':(exclude)deploy/control-plane/*.md' >/dev/null
-git -C "$release" diff --exit-code "${old_homepage_release##*/}" "$revision" -- deploy/homepage \
-  ':(exclude)deploy/homepage/config/services.yaml' ':(exclude)deploy/homepage/*.md' >/dev/null
+if [[ $action == apply ]]; then
+  for marker in active-image.json active-config.json; do
+    [[ ! -e /var/lib/homecompute/homepage-maintenance/$marker ]] || {
+      printf 'Reconcile the active Homepage maintenance override first.\n' >&2
+      exit 1
+    }
+  done
+  old_gateway=$(active_compose_source homecompute-control-plane-caddy-1 control-plane)
+  old_homepage=$(active_compose_source homecompute-homepage-homepage-1 homepage)
+  # This scoped rollout may only change the private proxy and the dashboard card.
+  old_gateway_release=${old_gateway%/deploy/control-plane/compose.yaml}
+  old_homepage_release=${old_homepage%/deploy/homepage/compose.yaml}
+  git -C "$release" diff --exit-code "${old_gateway_release##*/}" "$revision" -- deploy/control-plane \
+    ':(exclude)deploy/control-plane/Caddyfile' ':(exclude)deploy/control-plane/compose.yaml' \
+    ':(exclude)deploy/control-plane/*.md' >/dev/null
+  git -C "$release" diff --exit-code "${old_homepage_release##*/}" "$revision" -- deploy/homepage \
+    ':(exclude)deploy/homepage/config/services.yaml' ':(exclude)deploy/homepage/*.md' >/dev/null
+fi
 require_directory "$state" 0 0
 require_directory "$app_state" 12074 12074
 for directory in projects .paseo .codex .hermes; do
   require_directory "$app_state/$directory" 12074 12074
 done
+require_directory "$app_state/.paseo/plugin-settings" 12074 12074
+require_directory "$app_state/.paseo/plugin-settings/better-paseo" 12074 12074
 if [[ ! -e $state/runtime.env && ! -L $state/runtime.env ]]; then
   (umask 077; set -o noclobber; printf 'PASEO_PASSWORD=%s\n' "$(python3 -c "import secrets; print(secrets.token_hex(32))")" > "$state/runtime.env")
 fi
@@ -154,17 +167,26 @@ if [[ ! -e $token && -f $previous_token && ! -L $previous_token &&
 fi
 python3 -B "$release/scripts/setup-paseo.py"
 "${compose[@]}" config --quiet
-"${gateway[@]}" config --quiet
-"${homepage[@]}" config --quiet
+if [[ $action == apply ]]; then
+  "${gateway[@]}" config --quiet
+  "${homepage[@]}" config --quiet
+fi
 "${compose[@]}" pull inference github-projects
 "${compose[@]}" build paseo
 docker run --rm -i --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  --security-opt "seccomp=$release/deploy/paperclip/codex-seccomp.json" \
+  --security-opt "seccomp=$state/seccomp.json" \
   --tmpfs /tmp:mode=1777,nosuid,nodev,size=128m \
   --tmpfs /home/paseo:mode=700,uid=12074,gid=12074,nosuid,nodev \
   --workdir /tmp --entrypoint sh "homecompute/paseo:$revision" \
   -c 'mkdir -p "$CODEX_HOME"; exec sh -s' < "$release/deploy/paperclip/verify-codex-sandbox.sh"
+docker run --rm -i --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --security-opt "seccomp=$state/seccomp.json" \
+  --tmpfs /tmp:mode=1777,nosuid,nodev,size=128m \
+  --tmpfs /home/paseo:mode=700,uid=12074,gid=12074,nosuid,nodev \
+  --workdir /tmp --entrypoint sh "homecompute/paseo:$revision" \
+  -s < "$release/deploy/paseo/verify-browser.sh"
 
 gateway_changed=false
 homepage_changed=false
@@ -179,19 +201,23 @@ rollback_edge() {
   fi
 }
 trap rollback_edge ERR
-if ! git -C "$release" diff --quiet "${old_gateway_release##*/}" "$revision" -- \
+if [[ $action == apply ]] && ! git -C "$release" diff --quiet "${old_gateway_release##*/}" "$revision" -- \
   deploy/control-plane/Caddyfile deploy/control-plane/compose.yaml; then
   gateway_changed=true
   "${gateway[@]}" up -d --no-deps --pull never --wait --wait-timeout 90 caddy
 fi
 "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 120
 verify_checkout
-if ! git -C "$release" diff --quiet "${old_homepage_release##*/}" "$revision" -- \
+"${compose[@]}" exec -T paseo sh -s < "$release/deploy/paseo/verify-browser.sh"
+verify_better_paseo
+if [[ $action == apply ]] && ! git -C "$release" diff --quiet "${old_homepage_release##*/}" "$revision" -- \
   deploy/homepage/compose.yaml deploy/homepage/config/services.yaml; then
   homepage_changed=true
   "${homepage[@]}" up -d --no-deps --pull never --wait --wait-timeout 90 homepage
 fi
-tailscale serve --bg --yes --https=18797 http://127.0.0.1:6767
+if [[ $action == apply ]]; then
+  tailscale serve --bg --yes --https=18797 http://127.0.0.1:6767
+fi
 ensure_tailnet
 trap - ERR
 printf 'Paseo deployed at https://%s:18797/\n' "$tailnet_name"

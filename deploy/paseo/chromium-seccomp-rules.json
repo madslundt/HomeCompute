@@ -1,0 +1,26 @@
+[
+  {
+    "names": ["clone"],
+    "action": "SCMP_ACT_ALLOW",
+    "args": [{"index": 0, "value": 268435473, "op": "SCMP_CMP_EQ"}],
+    "comment": "Chromium probes a child user namespace with CLONE_NEWUSER | SIGCHLD."
+  },
+  {
+    "names": ["clone"],
+    "action": "SCMP_ACT_ALLOW",
+    "args": [{"index": 0, "value": 1879048209, "op": "SCMP_CMP_EQ"}],
+    "comment": "Chromium creates the zygote with CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET | SIGCHLD."
+  },
+  {
+    "names": ["clone"],
+    "action": "SCMP_ACT_ALLOW",
+    "args": [{"index": 0, "value": 536870929, "op": "SCMP_CMP_EQ"}],
+    "comment": "Chromium creates a child PID namespace from inside its sandbox."
+  },
+  {
+    "names": ["chroot"],
+    "action": "SCMP_ACT_ALLOW",
+    "args": [],
+    "comment": "Chromium seals the zygote filesystem. The kernel requires CAP_SYS_CHROOT, available only inside the child user namespace."
+  }
+]
