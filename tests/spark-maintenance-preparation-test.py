@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+from infrastructure_maintenance import argv_scope
 spec = importlib.util.spec_from_file_location('prepare_spark_maintenance', ROOT / 'scripts/prepare-spark-maintenance.py')
 spark = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(spark)
@@ -89,7 +90,7 @@ class SolverTest(unittest.TestCase):
                 spark.parse_simulation(plain.replace(b'The following packages will be upgraded:', b'Suggested packages:\n' + invalid + b'The following packages will be upgraded:'))
 
     def test_no_subset_when_complete_upgrade_exceeds_command_budget(self):
-        rows = [(f'package-{index}', '1.0-1', '1.0-2') for index in range(121)]
+        rows = [(f'package-{index}', '1.0-1', '1.0-2') for index in range(257)]
         with self.assertRaises(ValueError): spark.parse_simulation(simulation(rows))
 
     def test_dpkg_snapshot_architecture_status_and_precise_versions(self):
@@ -136,6 +137,28 @@ class PreparationTest(unittest.TestCase):
         self.assertEqual(plan['postchecks'][0]['stdout_sha256'], hashlib.sha256(b'curl\tarm64\t8.5-2\tinstalled\nzlib1g\tarm64\t1.3-2\tinstalled\n').hexdigest())
         self.assertTrue(all(kwargs['shell'] is False for _, kwargs in self.calls))
         self.assertFalse(any('update' in argv for argv, _ in self.calls))
+
+    def test_routine_plan_accepts_large_exact_package_transaction(self):
+        self.rows = [(f'package-{index:03}', '1.0-1', '1.0-2') for index in range(176)]
+        self.rows.extend([('major-package', '1.0-1', '2.0-1'),
+                          ('nvidia-settings', '615.71.09-1', '615.71.10-1')])
+        self.exact_rows = self.rows[:176]
+        plan, protected = self.prepare(routine_only=True)
+        self.assertEqual(protected, [])
+        self.assertEqual(len(plan['policy']['updates']), 176)
+        self.assertEqual(plan['steps'][0][5:], [f'{name}={new}' for name, _, new in self.exact_rows])
+
+    def test_large_argv_keeps_the_exact_spark_package_scope(self):
+        packages = [f'package-{index}=1.0-2' for index in range(176)]
+        prefix = [spark.APT, '--yes', '--no-remove', '--only-upgrade', 'install']
+        argv_scope(prefix + packages, 'home-spark', 'home-spark')
+        for command, target, local in (
+                (prefix + packages + ['--force-yes'], 'home-spark', 'home-spark'),
+                (prefix + packages, 'home-core', 'home-core'),
+                (prefix + packages, 'home-spark', 'home-core'),
+                (['/usr/bin/docker', 'inspect'] + packages, 'home-spark', 'home-spark')):
+            with self.subTest(target=target, local=local, command=command[:5]), self.assertRaises(ValueError):
+                argv_scope(command, target, local)
 
     def test_exact_install_resolver_cannot_add_dependency_changes(self):
         self.exact_rows = self.rows + [('extra-dependency', '2.0-1', '2.0-2')]

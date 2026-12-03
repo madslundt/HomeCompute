@@ -13,26 +13,25 @@ import sys
 import time
 from typing import Any, Callable
 
-from infrastructure_maintenance import ENV, MAX_OUTPUT, trusted_path, validate_plan
+from infrastructure_maintenance import (
+    ENV, MAX_OUTPUT, SPARK_DPKG_FORMAT, SPARK_PACKAGE_LIMIT, SPARK_PACKAGE_NAME,
+    SPARK_PACKAGE_VERSION, trusted_path, validate_plan,
+)
 from infrastructure_update_policy import classify_version
 
 APT = '/usr/bin/apt-get'
 DPKG = '/usr/bin/dpkg-query'
 HOSTNAME = '/usr/bin/hostname'
-MAX_PACKAGES = 120
-PACKAGE_TEXT = r'[a-z0-9][a-z0-9+.-]{0,127}(?::[a-z0-9][a-z0-9-]{0,31})?'
-PACKAGE = re.compile(PACKAGE_TEXT + r'\Z')
-VERSION = r'[A-Za-z0-9.+:~_-]{1,256}'
-INST = re.compile(rf'Inst ({PACKAGE_TEXT}) \[({VERSION})\] \(({VERSION})(?: [^()\r\n]*)?\)(?: \[[^]\r\n]*\])?\Z')
-DEPENDENCY_ANNOTATION = rf'(?: \[(?:{PACKAGE_TEXT}(?: {PACKAGE_TEXT}){{0,119}} ?)?\])?'
-CONF = re.compile(rf'Conf ({PACKAGE_TEXT}) \(({VERSION})(?: [^()\r\n]*)?\){DEPENDENCY_ANNOTATION}\Z')
+PACKAGE = re.compile(SPARK_PACKAGE_NAME + r'\Z')
+INST = re.compile(rf'Inst ({SPARK_PACKAGE_NAME}) \[({SPARK_PACKAGE_VERSION})\] \(({SPARK_PACKAGE_VERSION})(?: [^()\r\n]*)?\)(?: \[[^]\r\n]*\])?\Z')
+DEPENDENCY_ANNOTATION = rf'(?: \[(?:{SPARK_PACKAGE_NAME}(?: {SPARK_PACKAGE_NAME}){{0,119}} ?)?\])?'
+CONF = re.compile(rf'Conf ({SPARK_PACKAGE_NAME}) \(({SPARK_PACKAGE_VERSION})(?: [^()\r\n]*)?\){DEPENDENCY_ANNOTATION}\Z')
 SUMMARY = re.compile(r'(\d+) upgraded, (\d+) newly installed, (\d+) to remove and (\d+) not upgraded\.\Z')
 HEADERS = {'The following packages will be upgraded:', 'The following packages have been kept back:',
            'The following upgrades have been deferred due to phasing:',
            'Suggested packages:', 'Recommended packages:'}
 PROGRESS = {'Reading package lists...', 'Building dependency tree...', 'Reading state information...',
             'Calculating upgrade...'}
-FORMAT = '${Package}\t${Architecture}\t${Version}\t${db:Status-Status}\n'
 PROTECTED = re.compile(r'nvidia|cuda|cudnn|nccl|tensorrt|nvinfer|nvrtc|nvjitlink|cublas|cufft|curand|cusolver|cusparse|cupti|nvjpeg|xnvctrl|dgx|firmware|ofed|mlnx|ibverbs|rdma|^linux-', re.I)
 
 
@@ -76,7 +75,7 @@ def parse_simulation(output: bytes, *, allow_empty: bool = False) -> list[dict[s
         match = INST.fullmatch(line)
         if match:
             name, installed, candidate = match.groups()
-            if name in rows or len(rows) >= MAX_PACKAGES or installed == candidate:
+            if name in rows or len(rows) >= SPARK_PACKAGE_LIMIT or installed == candidate:
                 raise ValueError('duplicate, unchanged or unbounded package effects')
             rows[name] = {'component': name, 'scheme': 'debian', 'installed': installed, 'candidate': candidate}
             continue
@@ -147,7 +146,7 @@ def prepare(*, host: str = 'home-spark', ttl: int = 900, routine_only: bool = Fa
             raise ValueError('no routine package updates')
     names = [row['component'] for row in updates]
     specs = [row['component'] + '=' + row['candidate'] for row in updates]
-    dpkg_argv = [DPKG, '--show', '--showformat=' + FORMAT, *names]
+    dpkg_argv = [DPKG, '--show', '--showformat=' + SPARK_DPKG_FORMAT, *names]
     installed_output = read_command(dpkg_argv, runner)
     target_output = expected_versions(installed_output, updates)
     simulate_argv = [APT, '-s', '--no-remove', '--only-upgrade', 'install', *specs]

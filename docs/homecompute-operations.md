@@ -81,7 +81,10 @@ preparation failure, inspect the latest private `*.build.log` under
 `stable` and LiteLLM's `main-stable` registry channels before accepting a
 numbered image candidate. Major updates and uncertain attempts stay held for
 review. Spark's DGX OS, kernel, firmware, drivers and
-NVIDIA runtime use the vendor-supported maintenance procedure.
+NVIDIA runtime use the vendor-supported maintenance procedure. Spark can
+prepare up to 256 packages in an exact local transaction. Routine updates
+require a fresh signed index and a solver result that matches the selected
+versions and has no additional effects.
 
 Home Core also runs `homecompute-mcp-update.timer` for the Aula and Tilbudstrølden
 MCP services. See the [maintenance runbook](openclaw-operations.md#architecture-and-choice)
