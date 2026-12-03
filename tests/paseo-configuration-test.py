@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test the Paseo catalog, voice defaults and project team projection."""
 
+from ipaddress import IPv4Address, IPv4Network
 import json
 from pathlib import Path
 import re
@@ -54,6 +55,26 @@ class PaseoConfigurationTest(unittest.TestCase):
         })
         title_settings = json.loads((ROOT / "deploy/paseo/better-paseo-title-settings.json").read_text())
         self.assertEqual(title_settings, {"version": 1, "values": {"afterFirstReply": False}})
+
+    def test_trusted_wifi_dhcp_payload_preserves_the_default_route(self):
+        dhcp = json.loads((ROOT / "config/paseo-unifi-dhcp.json").read_text())
+        dns = json.loads((ROOT / "config/paseo-dns.json").read_text())
+        option = dhcp["option"]
+        gateway = str(next(IPv4Network(dhcp["subnet"]).hosts()))
+        expected_routes = [
+            {"destination": dns["records"][0]["value"] + "/32", "gateway": gateway},
+            {"destination": "0.0.0.0/0", "gateway": gateway},
+        ]
+        self.assertEqual(option["code"], 121)
+        self.assertEqual(option["routes"], expected_routes)
+        wire = bytearray()
+        for route in expected_routes:
+            network = IPv4Network(route["destination"])
+            width = (network.prefixlen + 7) // 8
+            wire.append(network.prefixlen)
+            wire.extend(network.network_address.packed[:width])
+            wire.extend(IPv4Address(route["gateway"]).packed)
+        self.assertEqual(option["value"], wire.hex(":"))
 
     def test_paseo_extends_the_codex_seccomp_rules_for_chromium(self):
         codex = json.loads((ROOT / "deploy/paperclip/codex-seccomp.json").read_text())

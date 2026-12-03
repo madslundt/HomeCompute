@@ -29,6 +29,34 @@ route. Verify the new A record and the old hostname's absence through both
 the UniFi resolver and Tailscale DNS. Then check HTTPS and sign-in through
 `https://paseo.home.arpa/`.
 
+### Trusted Wi-Fi route
+
+The [UniFi DHCP declaration](../../config/paseo-unifi-dhcp.json) gives clients
+on the trusted Default network a host route to the Paseo gateway. macOS can
+retain the broader Tailscale subnet route when a client key expires. The
+DHCP host route gives home Wi-Fi clients a more specific route through the
+local gateway. Clients away from home continue to use Tailscale split DNS
+and the advertised subnet route.
+
+In UniFi Network, open **Settings → Networks → Default** and verify VLAN 1,
+`192.168.10.0/24`, DHCP server mode, and gateway `192.168.10.1`. Record any
+existing custom DHCP options. Add the declared option under **Custom DHCP
+Options**, using the hex value in the declaration. Preserve any existing
+option 121 routes and confirm their compatibility before editing that option.
+Include the existing default route in the payload because RFC 3442 clients use
+option 121 in place of the separate Router option. [RFC 3442](https://www.rfc-editor.org/rfc/rfc3442)
+· [UniFi DHCP documentation](https://help.ui.com/hc/en-us/articles/360012097513-UniFi-DHCP-Server)
+
+Renew the lease on a trusted macOS client. Verify `ipconfig getpacket en0`
+contains the classless routes, `route -n get 192.168.30.122` uses the Wi-Fi
+interface and gateway, and `route -n get default` still uses the local gateway
+with Tailscale disconnected. Verify HTTPS and Paseo sign-in at the same
+hostname. From a signed-in Tailscale client outside the trusted Wi-Fi VLAN,
+verify DNS, the subnet route, and HTTPS and sign-in on the same hostname.
+To roll back, remove this custom option from Default and renew the test
+client's DHCP lease. If an existing option was edited, restore its prior
+value instead.
+
 ## Models and voice
 
 Codex lists the live LiteLLM text aliases over Responses. OpenCode uses

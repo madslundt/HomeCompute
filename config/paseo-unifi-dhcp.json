@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "network": "Default",
+  "vlan_id": 1,
+  "subnet": "192.168.10.0/24",
+  "option": {
+    "name": "Paseo Wi-Fi route",
+    "code": 121,
+    "format": "hex",
+    "value": "20:c0:a8:1e:7a:c0:a8:0a:01:00:c0:a8:0a:01",
+    "routes": [
+      {"destination": "192.168.30.122/32", "gateway": "192.168.10.1"},
+      {"destination": "0.0.0.0/0", "gateway": "192.168.10.1"}
+    ]
+  }
+}

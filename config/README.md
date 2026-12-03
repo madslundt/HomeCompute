@@ -15,6 +15,7 @@ they do not use them as production configuration in place.
 | `mcp-gateway-dns.json` | Home LAN DNS | Private `llm.home.arpa` A record for the LiteLLM gateway; apply in UniFi DNS and verify from a client |
 | `ai-automation-manager-dns.json` | Home LAN DNS | Private `automations.home.arpa` A record for the AI automation manager; apply in UniFi DNS and verify from a client |
 | `paseo-dns.json` | Home LAN DNS | Private `paseo.home.arpa` A record for the coding workspace, shared via Tailscale split DNS |
+| `paseo-unifi-dhcp.json` | UniFi Default VLAN DHCP | Classless host route for the Paseo gateway and the existing default route, applied through the [Paseo runbook](../deploy/paseo/README.md#trusted-wi-fi-route) |
 | `paperclip-dns.json` | Home LAN DNS | Private `paperclip.home.arpa` A record for Paperclip; apply in UniFi DNS and verify from a client |
 | `podwave-dns.json` | Home LAN DNS | Private `podwave.home.arpa` A record for PodWave; apply in UniFi DNS and verify from a client |
 | `openbot-agent-roster.json` | OpenBot UI and `scripts/configure-openbot-hermes.py` | OpenBot agent identities, local and ChatGPT subscription provider/model assignments, role skill assignments, instructions, and least-privilege UI settings |
