@@ -168,7 +168,7 @@ upgrade_v076() (
   # Keep the original containers, mounted sources, image tags and volumes for rollback.
   # Do not create/reconcile that stack from bare upstream Compose.
   # The EXIT trap invokes this function on every cutover failure.
-  # shellcheck disable=SC2329
+  # shellcheck disable=SC2317,SC2329
   resume_previous() {
     local result=$?
     trap - EXIT HUP INT TERM
