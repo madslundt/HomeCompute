@@ -64,6 +64,10 @@ class PaseoConfigurationTest(unittest.TestCase):
         self.assertEqual([rule["names"] for rule in rules], [["clone"], ["clone"], ["clone"], ["chroot"]])
         self.assertEqual([rule["args"][0]["op"] for rule in rules[:-1]], ["SCMP_CMP_EQ"] * 3)
 
+    def test_chromium_launcher_is_in_the_docker_context(self):
+        context_allowlist = (ROOT / "deploy/paseo/.dockerignore").read_text().splitlines()
+        self.assertIn("!chromium-sandbox", context_allowlist)
+
     def test_each_checkout_has_a_local_product_owner(self):
         settings, _, _ = SETUP["render_settings"](MODELS)
         profiles = {profile["name"]: profile for profile in settings["daemon"]["agentProfiles"]}

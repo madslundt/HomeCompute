@@ -1,5 +1,6 @@
 *
 !Dockerfile
+!chromium-sandbox
 !hermes-code-review.py
 !hermes-code-review.patch
 !read-github-backlog.py
