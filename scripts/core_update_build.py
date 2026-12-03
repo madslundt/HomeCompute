@@ -167,7 +167,9 @@ def prepare(controller, output):
         raise ValueError('flake refresh changed approved input URLs, channels or dependency edges')
     lock_hash = hashlib.sha256(file_bytes(stage / 'flake.lock')).hexdigest()
     build_log = stage.with_suffix('.build.log')
-    result = command(controller, [*nix, 'build', '--accept-flake-config',
+    # A root client defaults to the local store. Let the system daemon create
+    # build namespaces outside the maintenance unit's filesystem sandbox.
+    result = command(controller, [*nix, 'build', '--store', 'daemon', '--accept-flake-config',
                                   'path:' + str(stage) + '#nixosConfigurations.home-core.config.system.build.toplevel',
                                   '--no-link', '--print-out-paths'], timeout=3600, diagnostic=build_log)
     unchanged_sources(controller, stage, original_flake)

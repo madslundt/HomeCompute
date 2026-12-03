@@ -57,6 +57,7 @@ shell_files=(
   "$REPO_ROOT/scripts/setup-home-core-piper.sh"
   "$REPO_ROOT/scripts/setup-home-core-stt.sh"
   "$REPO_ROOT/scripts/setup-openbot-guest.sh"
+  "$REPO_ROOT/scripts/propose-openbot-image.sh"
   "$REPO_ROOT/deploy/openbot/install-partner.sh"
   "$REPO_ROOT/deploy/openbot/install-partner-hermes.sh"
   "$REPO_ROOT/deploy/openbot/homecompute-openbot-health"

@@ -5,7 +5,7 @@ OpenBot's hosted account, Signal, and TURN services. The container publishes
 no ports and has no bundled web client;
 after sign-in, use the desktop/iPhone app or `https://openbot.run/app`.
 
-Both Compose projects pin the [OpenBot 0.81.1 release](https://github.com/nightly-labs/openbot/releases/tag/v0.81.1)
+Both Compose projects pin the [OpenBot 0.82.0 release](https://github.com/nightly-labs/openbot/releases/tag/v0.82.0)
 by its OCI index digest and select Linux AMD64. Each systemd unit pulls the
 pinned image before startup, and its health check verifies the running image.
 The release ships the existing seccomp profile with SHA-256 `665289e6a1c41045f55166d0b01993c929f71df78e3a3b264f3252bb8e0b3d9e`.
@@ -352,10 +352,12 @@ ssh -J home-core -i ~/.ssh/id_ed25519_ai-services-01 \
   'sudo -n systemctl restart homecompute-openbot.service'
 ```
 
-OpenBot can prepare an upgrade proposal. For upgrades to OpenBot itself,
-review the release notes, resolve the Linux AMD64 image to an immutable
-digest, and update the matching pins in `compose.yaml` and
-`homecompute-openbot-health` through Git. From a clean checkout of the current
+The [daily OpenBot image workflow](../../.github/workflows/update-openbot.yml)
+checks the stable upstream release and proposes a Git change for both Compose
+pins and the health check. Review the release notes, immutable Linux AMD64
+image and CI results before merging. The host maintenance timers inventory
+their local Docker daemons, while OpenBot runs in the agents VM. Apply Git
+updates with the guarded guest lifecycle. From a clean checkout of the current
 published `origin/master` revision, review the plan before approving it in the
 operator terminal:
 

@@ -74,7 +74,10 @@ Use the report's `generated_at` and per-component results to verify each run.
 A successful systemd result means the job finished writing its report. The
 report may still contain package or image failures. Home Core's NixOS candidate
 uses the deployed release's committed files and a private cache under
-`/var/lib/homecompute-host-maintenance/nixos/cache`. The updater checks n8n's
+`/var/lib/homecompute-host-maintenance/nixos/cache`. The system Nix daemon
+creates sandboxed build namespaces outside the maintenance unit. For a
+preparation failure, inspect the latest private `*.build.log` under
+`/var/lib/homecompute-host-maintenance/nixos/`. The updater checks n8n's
 `stable` and LiteLLM's `main-stable` registry channels before accepting a
 numbered image candidate. Major updates and uncertain attempts stay held for
 review. Spark's DGX OS, kernel, firmware, drivers and
@@ -83,7 +86,10 @@ NVIDIA runtime use the vendor-supported maintenance procedure.
 Home Core also runs `homecompute-mcp-update.timer` for the Aula and Tilbudstrølden
 MCP services. See the [maintenance runbook](openclaw-operations.md#architecture-and-choice)
 for coverage and installation. Flake and Docker pin updates continue through
-GitHub Actions and Dependabot PRs. Reconcile applied image overrides into the
+GitHub Actions and Dependabot PRs. The [OpenBot image workflow](../.github/workflows/update-openbot.yml)
+checks for a stable release daily and prepares the guest pins for review. Apply
+those pins using the [OpenBot guest lifecycle](../deploy/openbot/README.md#operations-and-recovery).
+Reconcile applied image overrides into the
 reviewed source using the [release reconciliation procedure](operations/release-override-reconciliation.md).
 `homecompute updates` shows model-monitor findings and Spark's current APT
 candidates. Use the per-host report above for scheduled maintenance outcomes.
