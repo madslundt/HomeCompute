@@ -3,8 +3,9 @@
   "network": "Default",
   "vlan_id": 1,
   "subnet": "192.168.10.0/24",
+  "advanced_mode": "manual",
   "option": {
-    "name": "Paseo Wi-Fi route",
+    "name": "paseo-wifi-route",
     "code": 121,
     "format": "hex",
     "value": "20:c0:a8:1e:7a:c0:a8:0a:01:00:c0:a8:0a:01",

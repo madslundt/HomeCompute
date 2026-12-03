@@ -39,9 +39,11 @@ local gateway. Clients away from home continue to use Tailscale split DNS
 and the advertised subnet route.
 
 In UniFi Network, open **Settings → Networks → Default** and verify VLAN 1,
-`192.168.10.0/24`, DHCP server mode, and gateway `192.168.10.1`. Record any
-existing custom DHCP options. Add the declared option under **Custom DHCP
-Options**, using the hex value in the declaration. Preserve any existing
+`192.168.10.0/24`, DHCP server mode, and gateway `192.168.10.1`. Record the
+advanced mode and any existing custom DHCP options. Select **Manual** to
+edit the custom options, keeping the existing DHCP settings. Add the declared
+option as **Hex Array**, enable **Value**, and enter the declared payload.
+Preserve any existing
 option 121 routes and confirm their compatibility before editing that option.
 Include the existing default route in the payload because RFC 3442 clients use
 option 121 in place of the separate Router option. [RFC 3442](https://www.rfc-editor.org/rfc/rfc3442)
@@ -53,9 +55,9 @@ interface and gateway, and `route -n get default` still uses the local gateway
 with Tailscale disconnected. Verify HTTPS and Paseo sign-in at the same
 hostname. From a signed-in Tailscale client outside the trusted Wi-Fi VLAN,
 verify DNS, the subnet route, and HTTPS and sign-in on the same hostname.
-To roll back, remove this custom option from Default and renew the test
-client's DHCP lease. If an existing option was edited, restore its prior
-value instead.
+To roll back, remove this custom option from Default, restore the previous
+advanced mode, and renew the test client's DHCP lease. If an existing option
+was edited, restore its prior value instead.
 
 ## Models and voice
 
