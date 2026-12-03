@@ -84,7 +84,10 @@ review. Spark's DGX OS, kernel, firmware, drivers and
 NVIDIA runtime use the vendor-supported maintenance procedure. Spark can
 prepare up to 256 packages in an exact local transaction. Routine updates
 require a fresh signed index and a solver result that matches the selected
-versions and has no additional effects.
+versions and has no additional effects. The Spark unit uses the system
+manager’s default root identity. On Spark’s systemd 255, an explicit
+`User=root` combined with the unit’s seccomp settings drops `CAP_SETUID`.
+APT needs that capability to switch to `_apt` when fetching metadata.
 
 Home Core also runs `homecompute-mcp-update.timer` for the Aula and Tilbudstrølden
 MCP services. See the [maintenance runbook](openclaw-operations.md#architecture-and-choice)

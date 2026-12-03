@@ -105,7 +105,12 @@ class HostMaintenanceSetupTest(unittest.TestCase):
             self.assertIn(f'ExecStartPost={python} -I {setup.DEST}/host-update-notify.py --host {host} --report {setup.PUBLIC}/report.json\n', unit)
             self.assertIn('EnvironmentFile=-/etc/homecompute/host-update-notification.env\n', unit)
             self.assertIn('Type=oneshot\n', unit)
-            self.assertIn('User=root\n', unit)
+            if host == 'home-core':
+                self.assertIn('User=root\nGroup=root\n', unit)
+            else:
+                self.assertNotRegex(unit, r'(?m)^(User|Group|AmbientCapabilities)=')
+            self.assertIn('NoNewPrivileges=yes\n', unit)
+            self.assertIn('RestrictSUIDSGID=yes\n', unit)
             self.assertIn('TimeoutStartSec=7200\n', unit)
             self.assertIn('Restart=no\n', unit)
         self.assertEqual(setup.layout('home-core')[0], Path('/etc/systemd/system.attached'))

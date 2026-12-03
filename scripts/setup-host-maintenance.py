@@ -107,15 +107,17 @@ def layout(host):
 
 def service(host):
     _, python = layout(host)
+    # On Spark's systemd 255, an explicit User=root selects a seccomp setup
+    # path that drops CAP_SETUID. The system service defaults to root, so
+    # APT can switch to _apt while the same sandbox options remain active.
+    identity = 'User=root\nGroup=root\n' if host == 'home-core' else ''
     return f'''[Unit]
 Description=HomeCompute daily routine Docker and host package updates
 After=network-online.target docker.service
 Wants=network-online.target
 [Service]
 Type=oneshot
-User=root
-Group=root
-ExecStart={python} -I {DEST}/setup-host-maintenance.py --run --host {host}
+{identity}ExecStart={python} -I {DEST}/setup-host-maintenance.py --run --host {host}
 ExecStartPost={python} -I {DEST}/host-update-notify.py --host {host} --report {PUBLIC}/report.json
 Environment=PATH=/run/current-system/sw/bin:/usr/bin:/bin
 Environment=HOME=/root
