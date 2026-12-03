@@ -1,0 +1,9 @@
+#!/bin/bash
+# Agent Browser adds --no-sandbox when it detects Docker. Keep Chromium's
+# user-namespace and renderer sandboxes enabled in the managed runtime.
+set -euo pipefail
+args=()
+for arg in "$@"; do
+    [[ $arg == --no-sandbox ]] || args+=("$arg")
+done
+exec /usr/bin/chromium "${args[@]}"

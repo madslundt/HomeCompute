@@ -42,6 +42,28 @@ class PaseoConfigurationTest(unittest.TestCase):
         self.assertIn(f"href: https://{host}/", homepage)
         self.assertNotIn("t3code", homepage.casefold())
 
+    def test_better_paseo_uses_image_source_and_disables_automatic_titles(self):
+        settings, _, _ = SETUP["render_settings"](MODELS)
+        self.assertTrue(settings["pluginsEnabled"])
+        self.assertEqual(settings["plugins"], {
+            "better-paseo": {
+                "source": "directory",
+                "path": "/opt/paseo-plugins/better-paseo",
+                "enabled": True,
+            },
+        })
+        title_settings = json.loads((ROOT / "deploy/paseo/better-paseo-title-settings.json").read_text())
+        self.assertEqual(title_settings, {"version": 1, "values": {"afterFirstReply": False}})
+
+    def test_paseo_extends_the_codex_seccomp_rules_for_chromium(self):
+        codex = json.loads((ROOT / "deploy/paperclip/codex-seccomp.json").read_text())
+        profile = SETUP["render_seccomp"]()
+        self.assertEqual(profile["defaultAction"], "SCMP_ACT_ERRNO")
+        self.assertEqual(profile["syscalls"][:len(codex["syscalls"])], codex["syscalls"])
+        rules = profile["syscalls"][len(codex["syscalls"]):]
+        self.assertEqual([rule["names"] for rule in rules], [["clone"], ["clone"], ["clone"], ["chroot"]])
+        self.assertEqual([rule["args"][0]["op"] for rule in rules[:-1]], ["SCMP_CMP_EQ"] * 3)
+
     def test_each_checkout_has_a_local_product_owner(self):
         settings, _, _ = SETUP["render_settings"](MODELS)
         profiles = {profile["name"]: profile for profile in settings["daemon"]["agentProfiles"]}

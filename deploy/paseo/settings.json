@@ -1,5 +1,9 @@
 {
   "version": 1,
+  "pluginsEnabled": true,
+  "plugins": {
+    "better-paseo": {"source": "directory", "path": "/opt/paseo-plugins/better-paseo", "enabled": true}
+  },
   "daemon": {
     "hostnames": ["paseo.home.arpa", "home-core.tail479ad.ts.net"],
     "cors": {"allowedOrigins": ["https://paseo.home.arpa", "https://home-core.tail479ad.ts.net:18797"]},

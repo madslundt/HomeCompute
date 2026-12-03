@@ -21,6 +21,36 @@ RUN mkdir python-runtime \
 FROM ghcr.io/getpaseo/paseo:0.18.1@sha256:e9f76774d008f3eed51c08e4fc16905874031735e7cf527cc013b3ec4dc529f7
 
 RUN set -eux; \
+    printf '%s\n' \
+      'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20261130T000000Z/ bookworm main' \
+      'deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20261130T000000Z/ bookworm-security main' \
+      > /tmp/chromium.list; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt_options='-o Dir::Etc::sourcelist=/tmp/chromium.list -o Dir::Etc::sourceparts=-'; \
+    apt-get $apt_options update; \
+    apt-get $apt_options install -y --no-install-recommends chromium=156.0.8078.114-1~deb12u1 fonts-liberation; \
+    rm -rf /var/lib/apt/lists/* /tmp/chromium.list
+
+ADD --checksum=sha256:6f94b49e3393e41d4c7355dca461d0d650addbf3adcc1ddca8a9af335ebe04f6 https://registry.npmjs.org/@agent-browser/cli-linux-x64-gnu/-/cli-linux-x64-gnu-0.45.0.tgz /tmp/agent-browser.tgz
+RUN set -eux; \
+    tar -xzf /tmp/agent-browser.tgz --no-same-owner --strip-components=2 -C /usr/local/bin package/bin/agent-browser; \
+    rm /tmp/agent-browser.tgz; \
+    test "$(agent-browser --version)" = 'agent-browser 0.45.0'
+
+ADD --checksum=sha256:2081d4dd483448913dcc1416da6bdc5c1ce35adb9cb5ba53b30723925cfb9322 https://codeload.github.com/RoundRedDot/better-paseo/tar.gz/f0b9e27467cde184cc67ecfa31747f6250eaf6d3 /tmp/better-paseo.tgz
+RUN set -eux; \
+    mkdir -p /opt/paseo-plugins/better-paseo; \
+    tar -xzf /tmp/better-paseo.tgz --no-same-owner --strip-components=1 -C /opt/paseo-plugins/better-paseo; \
+    rm /tmp/better-paseo.tgz; \
+    cd /opt/paseo-plugins/better-paseo; \
+    npm ci --omit=dev; \
+    node scripts/build-client.mjs --install --force; \
+    npm cache clean --force
+
+COPY --chmod=0555 chromium-sandbox /usr/local/bin/chromium-sandbox
+ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/local/bin/chromium-sandbox
+
+RUN set -eux; \
     cd /tmp; \
     curl -fLsS --retry 3 -o opencode.tgz https://github.com/anomalyco/opencode/releases/download/v2.3.2/opencode-linux-x64.tar.gz; \
     curl -fLsS --retry 3 -o codex.tgz https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz; \

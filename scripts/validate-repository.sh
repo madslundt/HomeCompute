@@ -950,9 +950,11 @@ PASEO_RELEASE=validate PASEO_RUNTIME_ENV="$paseo_env" \
     all(.services[]; .read_only and .cap_drop == ["ALL"] and .logging.driver == "none") and
     (.services.paseo |
       .user == "12074:12074" and .environment.PASEO_RELAY_ENABLED == "false" and
+      (.security_opt | index("seccomp:/var/lib/homecompute/paseo/seccomp.json") != null) and
       (.networks | keys == ["default", "inference", "ingress"]) and
       .tmpfs == ["/tmp:rw,nosuid,nodev,size=768m,mode=1777"] and
       (.ports | length == 1 and .[0].host_ip == "127.0.0.1" and .[0].published == "6767") and
+      any(.volumes[]; .target == "/home/paseo/.paseo/plugin-settings/better-paseo/title-generation.json" and .read_only) and
       (all(.volumes[]; .target != "/run/homecompute/inference-key" and .target != "/run/github-projects/credentials"))) and
     (.services.inference | .user == "12075:12075" and .ports == null and
       (.networks | keys == ["gateway", "inference"]) and

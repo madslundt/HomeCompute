@@ -71,6 +71,31 @@ classic token with only the `project` scope. Use `read:project` and omit
 sudo python3 /srv/homecompute/releases/FULL_SHA/deploy/paseo/github-projects.py provision --write
 ```
 
+## Browser and Better Paseo
+
+The managed image provides Vercel Agent Browser with Debian Chromium. In a
+Paseo workspace terminal, or from a shell-capable agent with its usual
+permissions, run:
+
+```sh
+agent-browser --session workspace-test open https://example.com
+agent-browser --session workspace-test get title
+agent-browser --session workspace-test snapshot
+agent-browser --session workspace-test close
+```
+
+Chromium runs headless with its sandbox. Use a distinct session for each
+concurrent task and close it when finished. To update the browser, review the
+Agent Browser artifact checksum and Debian snapshot and Chromium version in
+[Dockerfile](Dockerfile), then run the release smoke test. Paseo's generated
+seccomp profile adds the namespace operations Chromium uses to the existing
+Codex profile. The release probes both sandboxes before replacing the container.
+
+Better Paseo is loaded from the image checkout of the reviewed marketplace
+revision. Its Tasks board and timeline are available to connected clients.
+[The title settings](better-paseo-title-settings.json) disable automatic title
+generation on the first turn and are managed through the release.
+
 ## Deploy or upgrade
 
 Use the clean release checkout at `/srv/homecompute/releases/FULL_SHA` from a
@@ -90,6 +115,15 @@ projects, and applies private Tailscale Serve. If unrelated gateway or Homepage
 source has changed since the runtime's active release, use the
 [normal Home Core release](../../docs/homecompute-operations.md#deploy-one-host)
 before applying Paseo. Rerun the installer when the LiteLLM catalog changes.
+
+Use the `apply-runtime` action for Paseo image or settings changes when the
+private route is already configured. It applies the Paseo Compose project
+without reconciling Caddy, Homepage, or Tailscale Serve. Verify the signed-in
+client through the existing private route after the rollout.
+
+```sh
+sudo bash /srv/homecompute/releases/FULL_SHA/scripts/deploy-paseo.sh FULL_SHA apply-runtime
+```
 
 Before retiring T3 Code, verify the password-gated browser session, the models
 and agent profiles, and one synthetic text and speech round trip. Confirm a
