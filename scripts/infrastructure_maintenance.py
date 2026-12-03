@@ -37,6 +37,16 @@ ID = re.compile(r'[a-f0-9]{32}')
 HASH = re.compile(r'[a-f0-9]{64}')
 MAX_JSON = 524288
 MAX_OUTPUT = 1048576
+SPARK_PACKAGE_LIMIT = 256
+SPARK_PACKAGE_NAME = r'[a-z0-9][a-z0-9+.-]{0,127}(?::[a-z0-9][a-z0-9-]{0,31})?'
+SPARK_PACKAGE_VERSION = r'[A-Za-z0-9.+:~_-]{1,256}'
+SPARK_DPKG_FORMAT = '${Package}\t${Architecture}\t${Version}\t${db:Status-Status}\n'
+SPARK_PACKAGE_OPERAND = re.compile(SPARK_PACKAGE_NAME + '=' + SPARK_PACKAGE_VERSION)
+SPARK_PACKAGE_COMMANDS = {
+    ('/usr/bin/apt-get', '-s', '--no-remove', '--only-upgrade', 'install'): SPARK_PACKAGE_OPERAND,
+    ('/usr/bin/apt-get', '--yes', '--no-remove', '--only-upgrade', 'install'): SPARK_PACKAGE_OPERAND,
+    ('/usr/bin/dpkg-query', '--show', '--showformat=' + SPARK_DPKG_FORMAT): re.compile(SPARK_PACKAGE_NAME),
+}
 BINARIES = {'docker', 'apt-get', 'dpkg-query', 'sha256sum', 'nixos-rebuild', 'nix-env', 'readlink', 'ssh'}
 BIN_DIRS = {'/usr/bin', '/bin', '/run/current-system/sw/bin'}
 NIX_SYSTEM = r'/nix/store/[a-z0-9]{32}-nixos-system-home-core-[A-Za-z0-9.+_-]+'
@@ -92,10 +102,18 @@ def root_json(path, uid):
     finally:
         os.close(fd)
 def argv_scope(argv, target, local_target='home-core'):
-    if (not isinstance(argv, list) or not 1 <= len(argv) <= 128
+    if (not isinstance(argv, list) or not 1 <= len(argv) <= SPARK_PACKAGE_LIMIT + 5
             or any(not isinstance(arg, str) or not arg or '\0' in arg or len(arg.encode()) > 4096 for arg in argv)
             or sum(len(arg.encode()) for arg in argv) > 16384):
         raise ValueError('invalid bounded argv')
+    if len(argv) > 128:
+        if target == local_target == 'home-spark':
+            for prefix, operand in SPARK_PACKAGE_COMMANDS.items():
+                packages = argv[len(prefix):]
+                if (tuple(argv[:len(prefix)]) == prefix and len(packages) <= SPARK_PACKAGE_LIMIT
+                        and all(operand.fullmatch(package) for package in packages)):
+                    return
+        raise ValueError('large argv requires an exact local Spark package transaction')
     executable = Path(argv[0])
     if argv[0] in {MCP_COMMAND, DOCKER_COMMAND}:
         if (target != local_target or (argv[0] == MCP_COMMAND and target != 'home-core') or len(argv) != 3
