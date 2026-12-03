@@ -147,7 +147,7 @@ class BuildTest(unittest.TestCase):
         commands = [argv for argv, _ in self.calls]
         nix = ['/run/current-system/sw/bin/env', 'XDG_CACHE_HOME=' + str(self.staging / 'cache'), build.NIX]
         self.assertIn([*nix, 'flake', 'update', '--accept-flake-config', '--flake', 'path:' + str(self.stage)], commands)
-        self.assertIn([*nix, 'build', '--accept-flake-config',
+        self.assertIn([*nix, 'build', '--store', 'daemon', '--accept-flake-config',
                        'path:' + str(self.stage) + '#nixosConfigurations.home-core.config.system.build.toplevel',
                        '--no-link', '--print-out-paths'], commands)
         self.assertEqual((self.staging / 'cache').stat().st_mode & 0o777, 0o700)

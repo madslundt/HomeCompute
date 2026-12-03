@@ -1,0 +1,54 @@
+name: Propose OpenBot image updates
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: openbot-image-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Resolve the OpenBot release and Linux AMD64 image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/propose-openbot-image.sh
+      - name: Create or refresh update pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          files=(deploy/openbot/compose.yaml deploy/openbot/compose.partner.yaml deploy/openbot/homecompute-openbot-health deploy/openbot/README.md)
+          if git diff --quiet -- "${files[@]}"; then
+            exit 0
+          fi
+
+          branch=automation/openbot-image-update
+          remote_ref="$(git ls-remote --heads origin "refs/heads/$branch")"
+          expected_revision="${remote_ref%%[[:space:]]*}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$branch"
+          git add -- "${files[@]}"
+          git commit -m "chore: update the OpenBot image pin"
+          if [[ -n "$expected_revision" ]]; then
+            git fetch --no-tags origin "$expected_revision"
+          fi
+          if [[ -z "$expected_revision" ]] || ! git diff --quiet "$expected_revision" HEAD; then
+            git push --force-with-lease="refs/heads/$branch:$expected_revision" origin "$branch"
+          fi
+
+          if [[ "$(gh pr list --head "$branch" --state open --json number --jq 'length')" == 0 ]]; then
+            gh pr create --base master --head "$branch" --title "chore: update the OpenBot image pin" \
+              --body "Review the stable OpenBot release and immutable image diff. After validation, use the encrypted backup and guarded guest upgrades in deploy/openbot/README.md."
+          fi
