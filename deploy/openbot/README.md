@@ -5,7 +5,7 @@ OpenBot's hosted account, Signal, and TURN services. The container publishes
 no ports and has no bundled web client;
 after sign-in, use the desktop/iPhone app or `https://openbot.run/app`.
 
-Both Compose projects pin the [OpenBot 0.82.0 release](https://github.com/nightly-labs/openbot/releases/tag/v0.82.0)
+Both Compose projects pin the [OpenBot 0.84.0 release](https://github.com/nightly-labs/openbot/releases/tag/v0.84.0)
 by its OCI index digest and select Linux AMD64. Each systemd unit pulls the
 pinned image before startup, and its health check verifies the running image.
 The release ships the existing seccomp profile with SHA-256 `665289e6a1c41045f55166d0b01993c929f71df78e3a3b264f3252bb8e0b3d9e`.
