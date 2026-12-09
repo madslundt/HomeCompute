@@ -1,7 +1,7 @@
 services:
   openbot:
     container_name: homecompute-openbot
-    image: ghcr.io/nightly-labs/openbot@sha256:3426c43c1effb7058a262f4dbb099ad2ccc1148454df2cb0494158915703994c
+    image: ghcr.io/nightly-labs/openbot@sha256:77fc882c5bf375ee233e25316707c54786c7a8ed579e1a3dcc60627d9d7ee598
     platform: linux/amd64
     environment:
       NODE_EXTRA_CA_CERTS: /run/homecompute/home-core-root.crt
