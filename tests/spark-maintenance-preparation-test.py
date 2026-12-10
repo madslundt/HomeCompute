@@ -62,6 +62,25 @@ class SolverTest(unittest.TestCase):
             b'The following upgrades have been deferred due to phasing:\n  zlib1g\nThe following packages have been kept back:\n  libcurl4\nThe following packages will be upgraded:')
         self.assertEqual(len(spark.parse_simulation(output)), 1)
 
+    def test_autoremove_notice_does_not_change_the_plan_or_allow_removals(self):
+        plain = simulation([('curl', '8.5-1', '8.5-2')])
+        boundary = b'The following packages will be upgraded:'
+        notice = (b'The following packages were automatically installed and are no longer required:\n'
+                  b'  linux-modules-nvidia-fs-6.11.0-1016-nvidia\n  nvidia-firmware-580-580.178.04\n'
+                  b"Use 'apt autoremove' to remove them.\n")
+        annotated = plain.replace(boundary, notice + boundary)
+        singular = (b'The following package was automatically installed and is no longer required:\n'
+                    b"  nvidia-firmware-580-580.178.04\nUse 'apt autoremove' to remove it.\n")
+        self.assertEqual(spark.parse_simulation(annotated), spark.parse_simulation(plain))
+        self.assertEqual(spark.parse_simulation(plain.replace(boundary, singular + boundary)),
+                         spark.parse_simulation(plain))
+        for invalid in (annotated.replace(b"Use 'apt autoremove' to remove them.\n", b''),
+                        annotated.replace(b'1 upgraded, 0 newly installed, 0 to remove',
+                                          b'1 upgraded, 0 newly installed, 1 to remove'),
+                        annotated + b'Remv nvidia-firmware-580-580.178.04\n'):
+            with self.assertRaises(ValueError):
+                spark.parse_simulation(invalid)
+
     def test_apt_transient_dependency_annotations_preserve_complete_effect_accounting(self):
         plain = simulation([('curl', '8.5-1', '8.5-2')])
         for suffix in (b' []', b' [libcurl4:arm64 ]'):
