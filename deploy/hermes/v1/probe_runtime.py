@@ -117,9 +117,10 @@ def main():
     # layout. The fixture has a legacy alias and a separately private control
     # directory; no real Hermes home is touched by this test.
     from gateway import homecompute_paths
-    from gateway.runtime_ownership import ProfileOwnership, OwnershipConflict
+    from gateway.runtime_ownership import ProfileOwnership, OwnershipConflict, process_ownership
     from gateway.control_socket import GatewayControlServer
     from hermes_cli.gateway_runtime_discovery import connect_private, DiscoveryError
+    from persistence.sqlite.authority._runtime_ends import _assert_profile_unowned
     with tempfile.TemporaryDirectory() as directory:
         home = (Path(directory) / 'home').resolve(); home.mkdir(mode=0o770)
         home.chmod(0o3770)
@@ -129,7 +130,7 @@ def main():
         (home / 'gateway.lock').symlink_to('runtime/gateway.lock')
         previous = homecompute_paths.MANAGED_HOME
         homecompute_paths.MANAGED_HOME = home
-        first, second = ProfileOwnership(), ProfileOwnership()
+        first, second = process_ownership, ProfileOwnership()
         try:
             state = home / 'state.db'
             (home / 'runtime/state.db').write_bytes(b'synthetic ledger')
@@ -159,6 +160,7 @@ def main():
                 finally:
                     state.unlink(); state.symlink_to('runtime/state.db')
             first.reserve([home])
+            _assert_profile_unowned(SimpleNamespace(db_path=runtime / 'state.db'))
             try:
                 second.reserve([home])
             except OwnershipConflict:

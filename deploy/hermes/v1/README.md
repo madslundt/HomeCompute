@@ -24,7 +24,7 @@ The build checks the pinned upstream and runtime artifacts, the NVIDIA CLI
 adapter, the unprivileged integration probe and selected upstream regressions.
 From a reviewed revision published on `origin/master`, use the existing private
 owner configuration to validate the prerequisites and create the separate
-`hermes-v1-probe` sandbox:
+`hermes-v1-test` sandbox:
 
 ```bash
 ./scripts/setup-hermes-guest.sh qualify-v1 --config "$config"

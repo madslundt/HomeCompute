@@ -142,7 +142,7 @@ class HermesGuestRuntimeTest(unittest.TestCase):
                   hermes-personal-v2\\ snapshot\\ restore\\ *) printf 'restored\\n' ;;
                   hermes-personal-v2\\ gateway\\ restart) printf 'restarted\\n' ;;
                   hermes-personal-v2\\ snapshot\\ create\\ --name\\ *) printf 'created\\n' ;;
-                  onboard\\ --agent\\ hermes\\ --name\\ hermes-personal-v2\\ --from\\ *|onboard\\ --agent\\ hermes\\ --name\\ hermes-v1-probe\\ --from\\ *)
+                  onboard\\ --agent\\ hermes\\ --name\\ hermes-personal-v2\\ --from\\ *|onboard\\ --agent\\ hermes\\ --name\\ hermes-v1-test\\ --from\\ *)
                     test "${{COMPATIBLE_API_KEY:-}}" = '{self.secret}'
                     test "${{NEMOCLAW_POLICY_TIER:-}}" = restricted
                     test "${{NEMOCLAW_WEB_SEARCH_PROVIDER:-}}" = none
@@ -263,13 +263,13 @@ class HermesGuestRuntimeTest(unittest.TestCase):
         result = self.sourced_call("preflight_runtime() { :; }\nonboard_canary --v1-qualification", env)
         self.assertEqual(result.returncode, 0, result.stderr)
         invocation = log.read_text(encoding="utf-8")
-        self.assertIn("onboard --agent hermes --name hermes-v1-probe", invocation)
+        self.assertIn("onboard --agent hermes --name hermes-v1-test", invocation)
         self.assertIn("deploy/hermes/Dockerfile.v1", invocation)
         self.assertNotIn("--name hermes-personal-v2", invocation)
 
     def test_v1_qualification_refuses_an_existing_sandbox(self) -> None:
         bin_dir, log = self.make_mock_nemohermes()
-        env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "MOCK_OTHER_SANDBOX": "hermes-v1-probe"}
+        env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "MOCK_OTHER_SANDBOX": "hermes-v1-test"}
         result = self.sourced_call("preflight_runtime() { :; }\nonboard_canary --v1-qualification", env)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Qualification sandbox already exists", result.stderr)

@@ -27,6 +27,10 @@
     "restored_profile_databases_checked": 3,
     "session_and_message_counts_preserved": true
   },
+  "second_guest_attempt": {
+    "sandbox": "hermes-v1-probe",
+    "result": "SQLite epoch initialization treated the managed gateway lock as a competing profile lock"
+  },
   "required_checks": [
     "managed CLI adapter",
     "managed policy and gateway startup",

@@ -534,7 +534,7 @@ index da391e30189d0c3f8f0437e0703e332b43ce929e..4a21f8411d9f19c6d53f1e830faa3e1a
          self._external_drain_active = True
          logger.info(
 diff --git a/gateway/runtime_ownership.py b/gateway/runtime_ownership.py
-index 4a44ffa20715f95f61e6580383817848564000f4..345f982843a85de86c58088c8bd3e8fc665955c0 100644
+index 4a44ffa20715f95f61e6580383817848564000f4..faa67c5e49c9de70c3dc92fbd3bdd30498f35890 100644
 --- a/gateway/runtime_ownership.py
 +++ b/gateway/runtime_ownership.py
 @@ -7,6 +7,8 @@ still names the inode it locked.
@@ -564,6 +564,15 @@ index 4a44ffa20715f95f61e6580383817848564000f4..345f982843a85de86c58088c8bd3e8fc
      if not record or record.get('purpose') != purpose or _live_pid_from_record(record) is None:
          return None
      return record
+@@ -263,7 +265,7 @@ def runtime_lock_held_elsewhere(home: Path) -> bool:
+     home = canonical_home(home)
+     if process_ownership.owns(home):
+         return False
+-    lock_path = home / 'gateway.lock'
++    lock_path = state_path(home, 'gateway.lock')
+     if not lock_path.exists():
+         return True
+     from gateway.status import is_gateway_runtime_lock_active
 @@ -282,7 +284,7 @@ def lock_record_unpublished(home: Path) -> bool:
      later home refuses), so whoever holds the flock now has not published either. Advisory only,
      never grants the lock."""
@@ -988,6 +997,36 @@ index 11426bf1e86d2360c5eb8767b5065549d797b414..0fda8ba1ee1a0a3eb728ee27e8bd9628
      try:
          path = raw_path.resolve()
      except OSError:
+diff --git a/persistence/sqlite/authority/_runtime_ends.py b/persistence/sqlite/authority/_runtime_ends.py
+index a8263c5256b852ce4a4850f8980027a238afb0e4..ad15bcee11141d5fa1363ee413c542b52c158e39 100644
+--- a/persistence/sqlite/authority/_runtime_ends.py
++++ b/persistence/sqlite/authority/_runtime_ends.py
+@@ -5,6 +5,7 @@ import time
+ from pathlib import Path
+ from typing import Optional
+
++from gateway.homecompute_paths import database_home, state_path
+ from persistence.core.errors import AuthorityRefusal
+
+ from ._runtime import _epoch, _text
+@@ -18,7 +19,7 @@ def _profile_home_of(holder) -> Optional[Path]:
+     raw = str(getattr(holder, "db_path", "") or "")
+     if not raw or raw == ':memory:' or raw.startswith('file:'):
+         return None
+-    return Path(raw).parent
++    return database_home(Path(raw), mode="literal")
+
+
+ def _assert_profile_unowned(holder) -> None:
+@@ -40,7 +41,7 @@ def _assert_profile_unowned(holder) -> None:
+     if home is None:
+         return
+     home = canonical_home(home)
+-    lock_path = home / 'gateway.lock'
++    lock_path = state_path(home, 'gateway.lock')
+     if held_by_this_process(home) or not lock_path.exists() or not runtime_lock_held_elsewhere(home):
+         return
+     record = _read_gateway_lock_record(lock_path)
 diff --git a/persistence/sqlite/conversation/_store/sql_common.py b/persistence/sqlite/conversation/_store/sql_common.py
 index 43b157cc3bcff811345e2c5af32be37ba5ad10bd..754a5dec46b5096131e2fa79367a3375f81c89b4 100644
 --- a/persistence/sqlite/conversation/_store/sql_common.py
