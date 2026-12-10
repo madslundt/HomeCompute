@@ -758,6 +758,14 @@ message records, restart the native owner service, then verify the existing
 authenticated API and inference routes. Keep the pre-upgrade owner capsule
 private until the new release and backup are verified.
 
+The 11 December recovery of the verified create uses
+`node scripts/recover-hermes-v1-registration.cjs` to review the exact pending
+registration. After proving the complete native restore, compare all three
+profile ledgers and verify authenticated inference. Supply the reviewed digest
+with `--apply`. The command completes NVIDIA's recorded create transaction
+through its registry API and retains the private pending registration and the
+native recovery archive.
+
 The source-owned `setup-hermes-owner-config.py` installs the canonical non-secret
 `config/hermes-agent.env.example` into the private new owner config, exclusively
 and idempotently. It refuses an unknown existing file and preserves the previous
