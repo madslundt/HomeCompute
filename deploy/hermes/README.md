@@ -424,10 +424,13 @@ restore the prior `automation-moe`-only grant when reverting the model binding.
 
 ## Release and policy
 
+Hermes 1.0.0 has a separate [managed qualification candidate](v1/README.md).
+The production manifest selects the owner runtime described below.
+
 `config/hermes-release.json` pins NemoClaw 0.0.141, OpenShell 0.0.116, and
 NVIDIA's complete managed Hermes sandbox by digest. This integrates Hermes
-0.21.3 as its base. The selected [managed overlay](v1/README.md) upgrades
-Hermes itself to 1.0.0 while retaining the startup, credential and recovery contracts. Do not replace
+0.21.3 as its base. The selected [managed overlay](latest/README.md) upgrades
+Hermes itself to 0.23.0 while retaining the startup, credential and recovery contracts. Do not replace
 the managed image with the standalone upstream image: it omits these contracts.
 
 Use local `automation-moe` through the private compatibility bridge. Hermes
@@ -721,18 +724,6 @@ The temporary no-backup recreation option is not a routine household upgrade
 or recovery policy.
 
 ## Upgrade cutover and rollback
-
-For the in-place Hermes 1.0.0 upgrade of `hermes-personal-v2`, retain the
-previous release, running image and verified off-host backup before invoking
-`setup-hermes-guest.sh recreate --config "$config"` from the reviewed
-release. Preserve the native recreation archive and confirm that the owner
-state was retained, the sandbox reports Ready, and the active clients pass
-their authenticated checks before installing boot integration. Verify any
-previously disabled messaging listener remains disabled. If recreation
-refuses the backup or reports an uncertain result, inspect its journal before
-retrying. The previous recipe remains available in the prior release. Use the
-prior image and matching pre-upgrade state together if the new version has
-migrated the database.
 
 The source-owned `setup-hermes-owner-config.py` installs the canonical non-secret
 `config/hermes-agent.env.example` into the private new owner config, exclusively

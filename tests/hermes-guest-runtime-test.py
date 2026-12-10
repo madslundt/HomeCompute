@@ -117,7 +117,7 @@ class HermesGuestRuntimeTest(unittest.TestCase):
                     printf '{{"model":"automation-moe","provider":"custom"}}\\n'
                     ;;
                   hermes-personal-v2\\ exec\\ --\\ hermes\\ --version|hermes-personal-v2-verify\\ exec\\ --\\ hermes\\ --version)
-                    printf 'Hermes Agent v1.0.0\\n'
+                    printf 'Hermes Agent v0.23.0\\n'
                     ;;
                   hermes-personal-v2\\ connect\\ --probe-only|hermes-personal-v2-verify\\ connect\\ --probe-only)
                     printf 'Probe timing: result=ready\\n'
@@ -193,8 +193,7 @@ class HermesGuestRuntimeTest(unittest.TestCase):
     def test_release_tuple_is_exact(self) -> None:
         release = json.loads(MANIFEST.read_text(encoding="utf-8"))
         self.assertEqual(release["nemoclaw"]["commit"], "b7dcc9bb76197fb28ec673867c35974ac799eb15")
-        self.assertEqual(release["managed_components"]["hermes_version"], "1.0.0")
-        self.assertEqual(release["image_recipe"], "deploy/hermes/Dockerfile.v1")
+        self.assertEqual(release["managed_components"]["hermes_version"], "0.23.0")
         self.assertEqual(release["managed_components"]["openshell_version"], "0.0.116")
         self.assertEqual(release["policy"]["tier"], "restricted")
         self.assertTrue(release["policy"]["messaging"])
@@ -236,7 +235,6 @@ class HermesGuestRuntimeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         invocation = log.read_text(encoding="utf-8")
         self.assertIn("onboard --agent hermes --name hermes-personal-v2", invocation)
-        self.assertIn("deploy/hermes/Dockerfile.v1", invocation)
         self.assertNotIn(self.secret, invocation)
         self.assertNotIn("must-be-cleared", result.stdout + result.stderr + invocation)
 
