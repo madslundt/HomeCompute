@@ -567,6 +567,30 @@ class HermesGuestRuntimeTest(unittest.TestCase):
                 self.assertEqual(result.returncode, exit_status, result.stderr)
                 self.assertEqual(len(starts.read_text(encoding='utf-8').splitlines()), attempts)
 
+    def test_owner_policy_recovery_preserves_current_unrelated_policy(self):
+        import importlib.util
+        from types import SimpleNamespace
+
+        spec = importlib.util.spec_from_file_location(
+            'owner_policy', ROOT / 'scripts/recover-hermes-v1-mcp-policy.py'
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        mcp = SimpleNamespace(network_candidate=lambda policy, name: policy)
+        speech = SimpleNamespace(policy_candidate=lambda policy, name: policy)
+        previous = {'network_policies': {key: {'old': key} for key in module.GRANTS}}
+        previous['network_policies']['old_only'] = {}
+        before = {'network_policies': {'current_only': {}}, 'process': {'current': True}}
+
+        result = module.policy_candidate(before, previous, mcp, speech)
+
+        self.assertEqual(set(result['network_policies']), {'current_only', *module.GRANTS})
+        self.assertEqual(result['process'], before['process'])
+        self.assertEqual(before['network_policies'], {'current_only': {}})
+        before['network_policies'][module.GRANTS[0]] = {'conflict': True}
+        with self.assertRaisesRegex(ValueError, 'current policy grant differs'):
+            module.policy_candidate(before, previous, mcp, speech)
+
 
 if __name__ == "__main__":
     unittest.main()

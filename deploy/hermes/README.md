@@ -770,6 +770,14 @@ with `--apply`. The command completes NVIDIA's recorded create transaction
 through its registry API and retains the private pending registration and the
 native recovery archive.
 
+If that replacement drops the existing household bridge and speech routes,
+`python3 scripts/recover-hermes-v1-mcp-policy.py --revision FULL_SHA` reviews
+the exact retained provider and pre-upgrade grants for this recovery. Apply
+with `--apply-plan REVIEWED_SHA256`. It reattaches the existing provider and
+adds its three previously approved routes to the current native policy.
+Restore the dedicated browser through `connect-browser` with the same
+published release. Verify native stop/start and the authenticated clients.
+
 The source-owned `setup-hermes-owner-config.py` installs the canonical non-secret
 `config/hermes-agent.env.example` into the private new owner config, exclusively
 and idempotently. It refuses an unknown existing file and preserves the previous
