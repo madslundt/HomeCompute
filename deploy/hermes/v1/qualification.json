@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "isolated guest integration checks passed; owner client and VM boot checks pending",
+  "status": "isolated guest integration checks passed; owner cutover blocked by the native credential scan",
   "upstream": {
     "version": "1.0.0",
     "tag": "v1.0.0",
@@ -63,5 +63,16 @@
     "VM boot",
     "restored state and profile isolation",
     "owner Webapp and Home Assistant API"
-  ]
+  ],
+  "owner_cutover": {
+    "source_revision": "ffb15522ae28229819c610f02815012484139200",
+    "attempted_on": "2026-12-10",
+    "initial_backup_blocker": "generated UV Playwright cache",
+    "retry_backup_blocker": "specialist profile environment contains its model credential",
+    "owner_api_local_credential_verified": true,
+    "result": "native recreation refused before replacing the owner sandbox",
+    "verified_live_version": "0.23.0",
+    "verified_live_phase": "Ready",
+    "authenticated_inference": "passed automation-moe"
+  }
 }
