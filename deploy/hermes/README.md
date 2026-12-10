@@ -703,6 +703,10 @@ cycle warnings even if systemd returns exit status zero.
 
 This is a boot/shutdown unit calling NemoClaw's native lifecycle. It does not
 respawn the in-sandbox gateway or compete with Hermes's process supervision.
+If the native start reports that OpenShell started but the Hermes listener
+missed its startup window, the wrapper retries the native start up to twice.
+The vendor still verifies gateway health and clears the intentional stop
+record. Other start failures retain their original exit status.
 The sandbox's Docker restart policy remains owned by OpenShell. Keep the
 source release referenced by the unit. Update it through the same installer
 when selecting a newer qualified release.

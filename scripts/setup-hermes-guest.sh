@@ -522,6 +522,26 @@ PYTHON
   log 'Hermes native boot lifecycle is installed and started'
 }
 
+start_sandbox() {
+  require_mutation_gates
+  validate_installed_cli_version
+  local attempt output status
+  # NemoClaw 0.0.141 allows ten seconds for the Hermes HTTP listener after
+  # OpenShell is Ready. Cold starts of the 1.0.0 image can take longer. Retry
+  # the native start so it still verifies health and clears its stop intent.
+  local settlement_timeout='  The sandbox started but its native agent gateway did not become responsive before the startup settlement window expired.'
+  for attempt in 1 2 3; do
+    status=0
+    output="$(nemohermes "$HERMES_SANDBOX_NAME" start 2>&1)" || status=$?
+    [[ -z "$output" ]] || printf '%s\n' "$output"
+    if ((status == 0 || attempt == 3)) || ! grep -Fxq -- "$settlement_timeout" <<<"$output"; then
+      return "$status"
+    fi
+    log 'OpenShell started Hermes; retrying the native gateway readiness check in two seconds'
+    sleep 2
+  done
+}
+
 main() {
   local command="${1:-}" config_path='' argument=''
   [[ -n "$command" ]] || { usage; exit 2; }
@@ -551,7 +571,7 @@ main() {
     validate) [[ -z "$argument" ]] || die 'validate takes no argument'; log 'Configuration and release tuple are valid' ;;
     preflight) [[ -z "$argument" ]] || die 'preflight takes no argument'; preflight_runtime ;;
     install-startup) [[ -z "$argument" ]] || die 'install-startup takes no argument'; install_startup "$config_path" ;;
-    start) [[ -z "$argument" ]] || die 'start takes no argument'; require_mutation_gates; validate_installed_cli_version; nemohermes "$HERMES_SANDBOX_NAME" start ;;
+    start) [[ -z "$argument" ]] || die 'start takes no argument'; start_sandbox ;;
     stop) [[ -z "$argument" ]] || die 'stop takes no argument'; validate_installed_cli_version; nemohermes "$HERMES_SANDBOX_NAME" stop ;;
     install) [[ -z "$argument" ]] || die 'install takes no argument'; install_nemoclaw ;;
     recreate) [[ -z "$argument" ]] || die 'recreate takes no argument'; onboard_canary --recreate-sandbox ;;
@@ -559,7 +579,7 @@ main() {
     qualify-latest|probe-latest) die 'Latest Hermes is selected; qualification commands cannot reconfigure the owner instance' ;;
     qualify-v1) [[ -z "$argument" ]] || die 'qualify-v1 takes no argument'; onboard_canary --v1-qualification ;;
     probe-v1) [[ -z "$argument" ]] || die 'probe-v1 takes no argument'; preflight_runtime; require_mutation_gates; validate_installed_cli_version; python3 "$REPO_ROOT/scripts/probe-hermes-latest-integrations.py" --v1 ;;
-    connect-browser) [[ -z "$argument" ]] || die 'connect-browser takes no argument'; preflight_runtime; require_mutation_gates; python3 "$REPO_ROOT/scripts/connect-hermes-browser.py" ;;
+    connect-browser) [[ -z "$argument" ]] || die 'connect-browser takes no argument'; preflight_runtime; require_mutation_gates; python3 "$REPO_ROOT/scripts/connect-hermes-browser.py" "$config_path" ;;
     connect-mcp)
       local repair_args=()
       case "$argument" in

@@ -416,11 +416,13 @@ class HermesGuestRuntimeTest(unittest.TestCase):
 
     def test_browser_command_dispatches_the_owned_connector(self):
         source = self.root / 'release'; (source / 'scripts').mkdir(parents=True)
-        (source / 'scripts/connect-hermes-browser.py').write_text("print('owned-browser-connector')\n")
+        (source / 'scripts/connect-hermes-browser.py').write_text(
+            "import sys\nprint('owned-browser-connector', sys.argv[1])\n"
+        )
         result = self.sourced_call('preflight_runtime() { :; }\nREPO_ROOT=' + str(source) +
             '\nmain connect-browser --config ' + str(self.config))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('owned-browser-connector', result.stdout)
+        self.assertIn(f'owned-browser-connector {self.config}', result.stdout)
 
     def test_backup_gate_requires_household_off_host_scope(self) -> None:
         document = json.loads(self.backup_gate.read_text(encoding="utf-8"))
@@ -528,6 +530,42 @@ class HermesGuestRuntimeTest(unittest.TestCase):
         result = self.sourced_call("systemd-analyze() { echo 'default.target: Found ordering cycle on hermes/start' >&2; return 0; }\nverify_startup_transaction")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('ordering cycle', result.stderr)
+
+    def test_start_retries_only_the_native_gateway_settlement_timeout(self):
+        timeout = (
+            '  The sandbox started but its native agent gateway did not become '
+            'responsive before the startup settlement window expired.'
+        )
+        for failures, diagnostic, exit_status, attempts in (
+            (1, timeout, 0, 2),
+            (5, timeout, 1, 3),
+            (5, 'OpenShell lifecycle failed', 1, 1),
+        ):
+            with self.subTest(failures=failures, diagnostic=diagnostic):
+                starts = self.root / 'starts'
+                starts.write_text('', encoding='utf-8')
+                result = self.sourced_call(
+                    textwrap.dedent(f"""\
+                        require_mutation_gates() {{ :; }}
+                        sleep() {{ :; }}
+                        nemohermes() {{
+                          if [[ "$*" == --version ]]; then
+                            echo 'nemohermes v0.0.141'
+                            return
+                          fi
+                          [[ "$1" == hermes-personal-v2 && "$2" == start && $# == 2 ]] || return 90
+                          echo start >>"$MOCK_STARTS"
+                          if (( $(wc -l <"$MOCK_STARTS") <= {failures} )); then
+                            printf '%s\\n' "$MOCK_DIAGNOSTIC" >&2
+                            return 1
+                          fi
+                        }}
+                        start_sandbox
+                    """),
+                    env={'MOCK_STARTS': str(starts), 'MOCK_DIAGNOSTIC': diagnostic},
+                )
+                self.assertEqual(result.returncode, exit_status, result.stderr)
+                self.assertEqual(len(starts.read_text(encoding='utf-8').splitlines()), attempts)
 
 
 if __name__ == "__main__":

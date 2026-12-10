@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import stat
+import sys
 from pathlib import Path
 import subprocess
 
@@ -21,6 +22,9 @@ PYTHON = '/opt/hermes/.venv/bin/python'
 
 
 def main():
+    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_absolute():
+        raise ValueError('Absolute Hermes guest configuration path required')
+    config_path = sys.argv[1]
     row = json.loads(call(['docker', 'inspect', 'homecompute-hermes-browser']))[0]
     expected_image = json.loads((ROOT / 'config/hermes-release.json').read_text())['browser_worker_image_id']
     if not row['State']['Running'] or row['Image'] != expected_image:
@@ -61,8 +65,9 @@ def main():
     roster = json.loads((ROOT / 'config/hermes-chatgpt-profiles.json').read_text())
     profiles = [entry['name'] for entry in roster['profiles']] if roster['sandbox'] == NAME else []
     print(call(CLI + ['exec', '--stdin', '--', PYTHON, '-', *profiles], input=program).strip(), flush=True)
-    call(CLI + ['stop'])
-    call(CLI + ['start'])
+    lifecycle = str(ROOT / 'scripts/setup-hermes-guest.sh')
+    call([lifecycle, 'stop', '--config', config_path])
+    call([lifecycle, 'start', '--config', config_path])
     call(CLI + ['exec', '--', PYTHON, '-c',
                 "import os; assert os.getenv('BROWSER_TOKEN', '').startswith('openshell:resolve:env:')"])
     print('Dedicated browser connected; public-page and private-network denial probes remain required.')
