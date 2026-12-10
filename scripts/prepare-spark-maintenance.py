@@ -30,6 +30,10 @@ SUMMARY = re.compile(r'(\d+) upgraded, (\d+) newly installed, (\d+) to remove an
 HEADERS = {'The following packages will be upgraded:', 'The following packages have been kept back:',
            'The following upgrades have been deferred due to phasing:',
            'Suggested packages:', 'Recommended packages:'}
+AUTOREMOVE_NOTICES = {
+    'The following package was automatically installed and is no longer required:': "Use 'apt autoremove' to remove it.",
+    'The following packages were automatically installed and are no longer required:': "Use 'apt autoremove' to remove them.",
+}
 PROGRESS = {'Reading package lists...', 'Building dependency tree...', 'Reading state information...',
             'Calculating upgrade...'}
 PROTECTED = re.compile(r'nvidia|cuda|cudnn|nccl|tensorrt|nvinfer|nvrtc|nvjitlink|cublas|cufft|curand|cusolver|cusparse|cupti|nvjpeg|xnvctrl|dgx|firmware|ofed|mlnx|ibverbs|rdma|^linux-', re.I)
@@ -39,7 +43,7 @@ def parse_simulation(output: bytes, *, allow_empty: bool = False) -> list[dict[s
     """Account for every effect in the complete solver report; never select a subset."""
     if not isinstance(output, bytes) or not output or len(output) > MAX_OUTPUT:
         raise ValueError('bounded complete apt simulation required')
-    rows, configured, summary, listing = {}, set(), None, False
+    rows, configured, summary, listing = {}, set(), None, None
     listed_package, pending_alternative = False, False
     for line in output.decode('utf-8', errors='strict').splitlines():
         if not line:
@@ -48,7 +52,7 @@ def parse_simulation(output: bytes, *, allow_empty: bool = False) -> list[dict[s
         if line.startswith('  ') and listing and words:
             for word in words:
                 if word == '|':
-                    if not listed_package or pending_alternative:
+                    if listing in AUTOREMOVE_NOTICES or not listed_package or pending_alternative:
                         raise ValueError('invalid optional package alternative')
                     pending_alternative = True
                 elif PACKAGE.fullmatch(word):
@@ -58,14 +62,19 @@ def parse_simulation(output: bytes, *, allow_empty: bool = False) -> list[dict[s
             continue
         if pending_alternative:
             raise ValueError('incomplete optional package alternative')
-        if line in PROGRESS:
-            listing = False
+        if listing in AUTOREMOVE_NOTICES:
+            if not listed_package or line != AUTOREMOVE_NOTICES[listing]:
+                raise ValueError('incomplete apt autoremove notice')
+            listing = None
             continue
-        if line in HEADERS:
-            listing = True
+        if line in PROGRESS:
+            listing = None
+            continue
+        if line in HEADERS or line in AUTOREMOVE_NOTICES:
+            listing = line
             listed_package = False
             continue
-        listing = False
+        listing = None
         match = SUMMARY.fullmatch(line)
         if match:
             if summary is not None or int(match[2]) or int(match[3]):
@@ -87,7 +96,8 @@ def parse_simulation(output: bytes, *, allow_empty: bool = False) -> list[dict[s
             configured.add(name)
             continue
         raise ValueError('unrecognized apt solver output or unsupported package effect')
-    if pending_alternative or summary is None or summary != len(rows) or configured != set(rows) or not rows and not allow_empty:
+    if (pending_alternative or listing in AUTOREMOVE_NOTICES or summary is None or summary != len(rows)
+            or configured != set(rows) or not rows and not allow_empty):
         raise ValueError('incomplete or empty apt upgrade simulation')
     return [rows[name] for name in sorted(rows)]
 
