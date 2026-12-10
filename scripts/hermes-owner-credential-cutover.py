@@ -3,7 +3,6 @@
 
 import argparse
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -205,29 +204,42 @@ def artifacts_from(archive):
 
 
 def restore_assets(identity, archive, expected):
-    verify = ("import hashlib,json,os,sys; from pathlib import Path; "
-              "p=Path(sys.argv[1]); assert p==p.resolve() and p.parent.is_dir(); "
-              "print(json.dumps(hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None))")
+    install = r"""
+import hashlib, os, stat, sys, tempfile
+from pathlib import Path
+path = Path(sys.argv[1])
+mode = int(sys.argv[2], 8)
+data = sys.stdin.buffer.read(32 * 1024**2 + 1)
+if (path != path.resolve() or not path.parent.is_dir() or len(data) > 32 * 1024**2
+        or hashlib.sha256(data).hexdigest() != sys.argv[3]):
+    raise ValueError('runtime asset path or contents failed validation')
+if os.path.lexists(path):
+    observed = path.lstat()
+    if not stat.S_ISREG(observed.st_mode) or observed.st_nlink != 1 or path.read_bytes() != data:
+        raise ValueError('replacement runtime asset differs from the verified copy')
+    if (observed.st_uid, observed.st_gid, stat.S_IMODE(observed.st_mode)) == (998, 999, mode):
+        sys.exit(0)
+with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as pending:
+    try:
+        pending.write(data)
+        pending.flush()
+        os.fchown(pending.fileno(), 998, 999)
+        os.fchmod(pending.fileno(), mode)
+        os.fsync(pending.fileno())
+        os.replace(pending.name, path)
+    finally:
+        Path(pending.name).unlink(missing_ok=True)
+"""
     for path, member, contents in artifacts_from(archive):
         digest = hashlib.sha256(contents).hexdigest()
         if digest != expected[path]:
             raise ValueError("rollback archive changed before runtime asset restoration")
-        command = ["docker", "exec", "--user", "998:999", identity, "/opt/hermes/.venv/bin/python", "-c",
-                   verify, "/sandbox/" + path]
-        current = json.loads(subprocess.check_output(command, timeout=30))
-        if current == digest:
-            continue
-        if current is not None:
-            raise ValueError("replacement runtime asset differs from the captured artifact")
-        entry = tarfile.TarInfo(path)
-        entry.uid, entry.gid = member.uid, member.gid
-        entry.mode, entry.mtime, entry.size = member.mode & 0o777, member.mtime, len(contents)
-        archive_bytes = io.BytesIO()
-        with tarfile.open(fileobj=archive_bytes, mode="w") as copied:
-            copied.addfile(entry, io.BytesIO(contents))
-        subprocess.run(["docker", "cp", "-a", "-", identity + ":/sandbox"], input=archive_bytes.getvalue(),
-                       capture_output=True, check=True, timeout=90)
-        if json.loads(subprocess.check_output(command, timeout=30)) != digest:
+        file_path = "/sandbox/" + path
+        command = ["docker", "exec", "-i", "--user", "0:0", identity, "/opt/hermes/.venv/bin/python", "-c",
+                   install, file_path, oct(member.mode & 0o777), digest]
+        subprocess.run(command, input=contents, capture_output=True, check=True, timeout=90)
+        verify = ["docker", "exec", "--user", "998:999", identity, "sha256sum", file_path]
+        if subprocess.check_output(verify, timeout=30).split()[0].decode() != digest:
             raise ValueError("restored runtime asset verification failed")
 
 
