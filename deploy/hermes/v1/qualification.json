@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "status": "Linux image built; guest qualification pending",
+  "upstream": {
+    "version": "1.0.0",
+    "tag": "v1.0.0",
+    "commit": "2e0157dd930767521e3f9ed1a7f61a7b59a0576d",
+    "archive_url": "https://codeload.github.com/NousResearch/hermes-agent/tar.gz/2e0157dd930767521e3f9ed1a7f61a7b59a0576d",
+    "archive_sha256": "1b8bca77f44853bcf35a143edaf7b924b523ce756628f806c2682b6f519868a5"
+  },
+  "python": {
+    "sha256": "dfa4c5a40c47f338f41658017be550c72247c391e6bfb1fa4da03ebc8451abdf",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.14.9+20261021-x86_64-unknown-linux-gnu-install_only.tar.gz"
+  },
+  "base_image": "ghcr.io/nvidia/nemoclaw/hermes-sandbox@sha256:f52d55af05b63302ca8ae54ca9141b80df433a72ce273ae4aeac08c5af2cb990",
+  "offline_checks": {
+    "platform": "linux/amd64",
+    "managed_cli_adapter": "passed",
+    "managed_runtime_probe": "passed as sandbox user",
+    "upstream_tests_passed": 222,
+    "upstream_tests_skipped": 2,
+    "pm_check": []
+  },
+  "required_checks": [
+    "managed CLI adapter",
+    "managed policy and gateway startup",
+    "opaque local inference",
+    "Mattermost REST and WebSocket",
+    "browser_exec public navigation",
+    "browser private-network denial",
+    "native stop/start",
+    "VM boot",
+    "restored state and profile isolation",
+    "owner Webapp and Home Assistant API"
+  ]
+}

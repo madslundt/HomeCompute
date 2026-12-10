@@ -424,6 +424,9 @@ restore the prior `automation-moe`-only grant when reverting the model binding.
 
 ## Release and policy
 
+Hermes 1.0.0 has a separate [managed qualification candidate](v1/README.md).
+The production manifest selects the owner runtime described below.
+
 `config/hermes-release.json` pins NemoClaw 0.0.141, OpenShell 0.0.116, and
 NVIDIA's complete managed Hermes sandbox by digest. This integrates Hermes
 0.21.3 as its base. The selected [managed overlay](latest/README.md) upgrades

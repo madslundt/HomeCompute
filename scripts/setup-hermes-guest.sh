@@ -19,6 +19,7 @@ readonly EXPECTED_INSTALLER_SHA256=bafd48cd005e11e064e0c4caa0968a4c781453ccebcf4
 readonly EXPECTED_HERMES_VERSION=0.23.0
 readonly EXPECTED_SANDBOX_NAME=hermes-personal-v2
 readonly EXPECTED_OPENSHELL_VERSION=0.0.116
+readonly V1_QUALIFICATION_SANDBOX=hermes-v1-check
 OS_RELEASE_FILE=/etc/os-release
 
 CONFIG_KEYS=(
@@ -52,6 +53,8 @@ Commands:
   stop                     Stop the owner sandbox through NemoClaw
   install                  Install the pinned NemoClaw CLI without onboarding
   onboard-canary           Create the household Hermes sandbox
+  qualify-v1               Create the isolated Hermes 1.0 qualification sandbox
+  probe-v1                 Check candidate inference, authentication and browsing
   recreate                 Recreate the owner sandbox through NemoClaw
   connect-browser          Attach the dedicated isolated browser
   connect-mcp [--repair-legacy-registration]
@@ -295,9 +298,23 @@ read_api_key() {
 onboard_canary() {
   local image_recipe="$REPO_ROOT/deploy/hermes/Dockerfile.latest"
   [[ "${1:-}" != --latest-qualification ]] || die 'Latest Hermes is already selected; qualification must not reconfigure the owner instance'
+  if [[ "${1:-}" == --v1-qualification ]]; then
+    [[ "$HERMES_SANDBOX_NAME" != "$V1_QUALIFICATION_SANDBOX" ]] || die 'Qualification cannot reconfigure the selected owner instance'
+    local HERMES_SANDBOX_NAME="$V1_QUALIFICATION_SANDBOX"
+    image_recipe="$REPO_ROOT/deploy/hermes/Dockerfile.v1"
+    shift
+    [[ $# -eq 0 ]] || die 'Qualification cannot recreate an existing sandbox'
+  fi
   preflight_runtime
   require_mutation_gates
   validate_installed_cli_version
+  if [[ "$HERMES_SANDBOX_NAME" == "$V1_QUALIFICATION_SANDBOX" ]]; then
+    local inventory
+    inventory="$(nemohermes list --json)" || die 'Cannot establish qualification sandbox ownership'
+    jq -e --arg name "$V1_QUALIFICATION_SANDBOX" \
+      '.sandboxes | type == "array" and all(.[]; .name != $name)' <<<"$inventory" >/dev/null ||
+      die 'Qualification sandbox already exists or could not be verified; inspect it before proceeding'
+  fi
   local api_key temporary_dir host_validation_ca system_ca_bundle=''
   # NemoClaw imports the explicit standalone CA into the managed image, but
   # its pre-sandbox endpoint probe uses the host curl/Node trust variables.
@@ -537,6 +554,8 @@ main() {
     recreate) [[ -z "$argument" ]] || die 'recreate takes no argument'; onboard_canary --recreate-sandbox ;;
     onboard-canary) [[ -z "$argument" ]] || die 'onboard-canary takes no argument'; onboard_canary ;;
     qualify-latest|probe-latest) die 'Latest Hermes is selected; qualification commands cannot reconfigure the owner instance' ;;
+    qualify-v1) [[ -z "$argument" ]] || die 'qualify-v1 takes no argument'; onboard_canary --v1-qualification ;;
+    probe-v1) [[ -z "$argument" ]] || die 'probe-v1 takes no argument'; preflight_runtime; require_mutation_gates; validate_installed_cli_version; python3 "$REPO_ROOT/scripts/probe-hermes-latest-integrations.py" --v1 ;;
     connect-browser) [[ -z "$argument" ]] || die 'connect-browser takes no argument'; preflight_runtime; require_mutation_gates; python3 "$REPO_ROOT/scripts/connect-hermes-browser.py" ;;
     connect-mcp)
       local repair_args=()

@@ -138,11 +138,11 @@ class HermesGuestRuntimeTest(unittest.TestCase):
                     test "${{MATTERMOST_ALLOWED_USERS:-}}" = 1oipaix7gin73jczp97tcfmyac
                     printf 'channel added\\n'
                     ;;
-                  list\\ --json) printf '{{"sandboxes":[{{"name":"hermes-personal-v2"}}]}}\\n' ;;
+                  list\\ --json) printf '{{"sandboxes":[{{"name":"hermes-personal-v2"}},{{"name":"%s"}}]}}\\n' "${{MOCK_OTHER_SANDBOX:-unrelated}}" ;;
                   hermes-personal-v2\\ snapshot\\ restore\\ *) printf 'restored\\n' ;;
                   hermes-personal-v2\\ gateway\\ restart) printf 'restarted\\n' ;;
                   hermes-personal-v2\\ snapshot\\ create\\ --name\\ *) printf 'created\\n' ;;
-                  onboard\\ --agent\\ hermes\\ --name\\ hermes-personal-v2\\ --from\\ *|onboard\\ --agent\\ hermes\\ --name\\ hermes-personal-v2\\ --from\\ *)
+                  onboard\\ --agent\\ hermes\\ --name\\ hermes-personal-v2\\ --from\\ *|onboard\\ --agent\\ hermes\\ --name\\ hermes-v1-check\\ --from\\ *)
                     test "${{COMPATIBLE_API_KEY:-}}" = '{self.secret}'
                     test "${{NEMOCLAW_POLICY_TIER:-}}" = restricted
                     test "${{NEMOCLAW_WEB_SEARCH_PROVIDER:-}}" = none
@@ -256,6 +256,24 @@ class HermesGuestRuntimeTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('must not reconfigure', result.stderr)
         self.assertFalse(log.exists())
+
+    def test_v1_qualification_uses_only_the_new_sandbox(self) -> None:
+        bin_dir, log = self.make_mock_nemohermes()
+        env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        result = self.sourced_call("preflight_runtime() { :; }\nonboard_canary --v1-qualification", env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        invocation = log.read_text(encoding="utf-8")
+        self.assertIn("onboard --agent hermes --name hermes-v1-check", invocation)
+        self.assertIn("deploy/hermes/Dockerfile.v1", invocation)
+        self.assertNotIn("--name hermes-personal-v2", invocation)
+
+    def test_v1_qualification_refuses_an_existing_sandbox(self) -> None:
+        bin_dir, log = self.make_mock_nemohermes()
+        env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "MOCK_OTHER_SANDBOX": "hermes-v1-check"}
+        result = self.sourced_call("preflight_runtime() { :; }\nonboard_canary --v1-qualification", env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Qualification sandbox already exists", result.stderr)
+        self.assertNotIn("onboard --agent", log.read_text(encoding="utf-8"))
 
     def test_old_owner_name_is_rejected_by_the_new_release(self) -> None:
         self.write_config(HERMES_SANDBOX_NAME='hermes-personal', HERMES_RESTORE_TARGET='hermes-personal')

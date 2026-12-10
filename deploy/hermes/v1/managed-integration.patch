@@ -1,0 +1,1152 @@
+diff --git a/agent/agent_init.py b/agent/agent_init.py
+index be1adc62f842d3f7b9a0f90021b41118841955cb..3fd687c4c0a371d015a387faf6d53ebc294e47e7 100644
+--- a/agent/agent_init.py
++++ b/agent/agent_init.py
+@@ -1078,7 +1078,8 @@ def _init_session_state(agent, session_id, session_db, parent_session_id, reason
+
+ def _apply_display_config(agent, _agent_cfg, platform):
+     # show_commentary: Codex phase=commentary → interim path (true) or reasoning channel.
+-    agent.show_commentary = bool(_cfg_dict(_agent_cfg, "display").get("show_commentary", True))
++    # NemoClaw compatibility override: a missing key keeps commentary hidden.
++    agent.show_commentary = bool(_cfg_dict(_agent_cfg, "display").get("show_commentary", False))
+
+     # Window (seconds) for the bounded /fast auto|cold modes (agent.fast_mode).
+     agent.fast_auto_seconds = (_agent_cfg.get("agent") or {}).get("fast_auto_seconds", 60)
+diff --git a/agent/agent_runtime_helpers.py b/agent/agent_runtime_helpers.py
+index ed9775dbb9365107f23ca3f7222ddb55641a01d3..7fa6352d834b9560d5195328f0434179470f1dfe 100644
+--- a/agent/agent_runtime_helpers.py
++++ b/agent/agent_runtime_helpers.py
+@@ -1072,52 +1072,8 @@ def _api_error_debug_info(error: Exception) -> dict[str, Any]:
+ def dump_api_request_debug(
+     agent, api_kwargs: dict[str, Any], *, reason: str, error: Optional[Exception] = None
+ ) -> Optional[Path]:
+-    """Dump the request body from api_kwargs (minus transport keys) for debugging provider 4xx failures."""
+-    try:
+-        body = {k: v for k, v in copy.deepcopy(api_kwargs).items() if v is not None and k != "timeout"}
+-        api_key = None
+-        # anthropic_messages keeps its SDK client on ``_anthropic_client`` (``client`` is None):
+-        # read the key from there so the dump does not say "Bearer None" (#24293).
+-        anthropic = agent.api_mode == "anthropic_messages"
+-        try:
+-            live = getattr(agent, "_anthropic_client", None) if anthropic else agent.client
+-            api_key = getattr(live, "api_key", None) or getattr(live, "auth_token", None)
+-        except Exception as e:
+-            _ra().logger.debug("Could not extract API key for debug dump: %s", e)
+-        endpoint = {"codex_responses": "/responses", "anthropic_messages": "/messages"}.get(
+-            agent.api_mode, "/chat/completions"
+-        )
+-        dump_payload: dict[str, Any] = {
+-            "timestamp": datetime.now().isoformat(), "session_id": agent.session_id, "reason": reason,
+-            "request": {
+-                "method": "POST", "url": f"{agent.base_url.rstrip('/')}{endpoint}",
+-                "headers": {
+-                    "Authorization": f"Bearer {agent._mask_api_key_for_logs(api_key)}",
+-                    "Content-Type": "application/json",
+-                },
+-                "body": body,
+-            },
+-        }
+-        if error is not None:
+-            dump_payload["error"] = _api_error_debug_info(error)
+-        # Sanitize the session ID (may come from an untrusted X-Hermes-Session-Id header) so a
+-        # "../"-shaped ID cannot write outside logs_dir.
+-        from agent.session_persistence import _safe_session_filename_component
+-        safe_sid = _safe_session_filename_component(agent.session_id)
+-        dump_file = agent.logs_dir / f"request_dump_{safe_sid}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.json"
+-        # Redact secrets first (this fires on every API error with the full request body), leaf-wise:
+-        # a whole-JSON pass can eat a string's closing quote and the dump would be dropped.
+-        from agent.redact_structured import redact_structured
+-        _redacted_payload = redact_structured(dump_payload)
+-        atomic_json_write(dump_file, _redacted_payload, default=str)
+-        agent._vprint(f"{agent.log_prefix}🧾 Request debug dump written to: {dump_file}")
+-        if env_var_enabled("HERMES_DUMP_REQUEST_STDOUT"):
+-            print(json.dumps(_redacted_payload, ensure_ascii=False, indent=2, default=str))
+-        return dump_file
+-    except Exception as dump_error:
+-        if agent.verbose_logging:
+-            logger.warning("Failed to dump API request debug payload: %s", dump_error)
+-        return None
++    """HomeCompute: request payload logging is disabled."""
++    return None
+
+
+ def _direct_native_anthropic_tool_cache_capability(
+diff --git a/agent/auxiliary_client.py b/agent/auxiliary_client.py
+index 1f88efbc779262e07821d23d45e359dd7f5c51a0..2ae10d454317ad951ad25da03a23ba89a5de79a1 100644
+--- a/agent/auxiliary_client.py
++++ b/agent/auxiliary_client.py
+@@ -6317,6 +6317,7 @@ def _forwards_max_tokens(provider: str, provider_norm: str, model: str, effectiv
+         or base_url_host_matches(effective_base, "openrouter.ai")
+         or _is_managed_local_endpoint(effective_base)
+         or profile_forwards_max_tokens(provider_norm)
++        or base_url_host_matches(effective_base, "inference.local")
+     )
+
+
+diff --git a/agent/system_prompt.py b/agent/system_prompt.py
+index 4ae2d3a51670effb7ad786e0f600326e852a922f..34f67a8905661d2b8c3d50200a575f6a00bc0af5 100644
+--- a/agent/system_prompt.py
++++ b/agent/system_prompt.py
+@@ -262,11 +262,27 @@ def _agent_home(agent: Any) -> Optional[Path]:
+         if store is not None:
+             return store.scope.profile_dir
+         db_path = getattr(getattr(agent, "_session_db", None), "db_path", None)
+-        return Path(db_path).parent if db_path else None
++        return _nemoclaw_ledger_home(Path(db_path)) if db_path else None
+     except Exception:
+         return None
+
+
++_NEMOCLAW_SHARED_STATE_LINK = Path("/sandbox/.hermes/state.db")
++_NEMOCLAW_SHARED_STATE_TARGET = Path("runtime/state.db")
++
++
++def _nemoclaw_ledger_home(db_path: Path) -> Path:
++    """Return the Hermes home that links NemoClaw's resolved session ledger."""
++    home = _NEMOCLAW_SHARED_STATE_LINK.parent
++    if (
++        db_path == home / _NEMOCLAW_SHARED_STATE_TARGET
++        and _NEMOCLAW_SHARED_STATE_LINK.is_symlink()
++        and _NEMOCLAW_SHARED_STATE_LINK.readlink() == _NEMOCLAW_SHARED_STATE_TARGET
++    ):
++        return home
++    return db_path.parent
++
++
+ def _agent_skills_dir(agent: Any) -> Optional[Path]:
+     """The agent's own ``<home>/skills`` dir, or None to use ambient home."""
+     home = _agent_home(agent)
+diff --git a/browser/session_cdp.py b/browser/session_cdp.py
+index d5b893c1305b058d16e57dba71a73895c4d1de1d..89110d20aae1f0d5f54ca41d01dc13b86bf0d4eb 100644
+--- a/browser/session_cdp.py
++++ b/browser/session_cdp.py
+@@ -4,6 +4,7 @@ dialog-policy config and the per-task CDP supervisor lifecycle."""
+ from __future__ import annotations
+
+ import logging
++import os
+ import threading
+ from typing import Optional
+
+@@ -30,6 +31,16 @@ def resolve_cdp_override(cdp_url: str) -> str:
+     raw = (cdp_url or "").strip()
+     if not raw:
+         return ""
++    # The fixed managed endpoint uses an image-owned relay for OpenShell credentials.
++    if raw == "ws://172.18.0.1:18810/devtools/browser/homecompute":
++        import subprocess
++
++        keys = ("PATH", "HTTP_PROXY", "HTTPS_PROXY", "BROWSER_TOKEN")
++        env = {key: os.environ[key] for key in keys if key in os.environ}
++        return subprocess.check_output(
++            ["/usr/local/bin/node", "/usr/local/lib/nemoclaw/browser-relay.mjs", "--ensure"],
++            env=env, text=True, timeout=10,
++        ).strip()
+     lowered = raw.lower()
+     if "/devtools/browser/" in lowered:
+         return raw
+diff --git a/cron/executions.py b/cron/executions.py
+index dd2b4beb2be2272131e1049eb10bf0c8a55e55e2..11c6cdd0739692b254128d82334bb4cb6471f32a 100644
+--- a/cron/executions.py
++++ b/cron/executions.py
+@@ -60,7 +60,7 @@ def _connect() -> sqlite3.Connection:
+     from cron.jobs import _ensure_cron_dir
+     from hermes_cli.sqlite_util import open_db
+
+-    path = EXECUTIONS_FILE or (get_hermes_home().resolve() / "cron" / "executions.db")
++    path = EXECUTIONS_FILE or (get_hermes_home().resolve() / "runtime" / "cron-executions.db")
+     _ensure_cron_dir(path.parent)
+     return open_db(path, db_label="cron/executions.db", busy_timeout_ms=LEDGER_BUSY_TIMEOUT_MS,
+                    synchronous_full=True, initialize=_initialize_schema)
+diff --git a/cron/jobs.py b/cron/jobs.py
+index b94c27d54b660def9ad2238007f38c34abff6bea..a0d511f34597e648f5c0af08c265542cca58691e 100644
+--- a/cron/jobs.py
++++ b/cron/jobs.py
+@@ -2868,6 +2868,71 @@ def _sweep_completed_oneshots(
+
+ # --- Due scan ---
+
++def rearm_nemoclaw_drained_oneshots(not_before: datetime, profile_homes) -> int:
++    """Re-arm one-shots held overdue by NemoClaw's restore drain.
++
++    The root-owned controller calls this helper while the external drain still
++    blocks dispatch and passes the authenticated marker creation time. It
++    changes only enabled scheduled one-shots that have never run, carry no
++    dispatch or fire claim, and became due at or after that marker was acquired.
++    Each validated profile uses its own cron-store context, jobs lock, and
++    normal save path so profile isolation and ownership remain intact.
++    """
++    now = _hermes_now()
++    not_before = _ensure_aware(not_before)
++    if not_before > now:
++        raise RuntimeError("NemoClaw cron restore drain time is in the future")
++    rearm_gate = not_before.isoformat()
++    replacement = now + timedelta(seconds=2)
++    replacement_schedule = parse_schedule(replacement.isoformat())
++    replacement_next = compute_next_run(replacement_schedule)
++    if replacement_next is None:
++        raise RuntimeError("NemoClaw cron restore could not schedule delayed one-shots")
++
++    changed = 0
++    for profile_home in profile_homes:
++        profile_changed = 0
++        with use_cron_store(profile_home):
++            with _jobs_lock():
++                jobs = load_jobs()
++                for job in jobs:
++                    schedule = job.get("schedule")
++                    repeat = job.get("repeat")
++                    if (
++                        not isinstance(schedule, dict)
++                        or schedule.get("kind") != "once"
++                        or job.get("enabled", True) is not True
++                        or job.get("state") not in {None, "scheduled"}
++                        or job.get("last_run_at") is not None
++                        or job.get("run_claim") is not None
++                        or job.get("fire_claim") is not None
++                        or (isinstance(repeat, dict) and repeat.get("completed", 0) != 0)
++                    ):
++                        continue
++                    run_at = schedule.get("run_at")
++                    next_run_at = job.get("next_run_at")
++                    if not isinstance(run_at, str) or not isinstance(next_run_at, str):
++                        continue
++                    try:
++                        scheduled = _ensure_aware(datetime.fromisoformat(run_at))
++                        next_run = _ensure_aware(datetime.fromisoformat(next_run_at))
++                    except (TypeError, ValueError):
++                        continue
++                    if scheduled < not_before or next_run < not_before:
++                        continue
++                    if scheduled > now or next_run > now:
++                        continue
++                    job["schedule"] = dict(replacement_schedule)
++                    job["schedule_display"] = replacement_schedule.get("display")
++                    job["next_run_at"] = replacement_next
++                    job["nemoclaw_restore_rearm_gate"] = rearm_gate
++                    profile_changed += 1
++                if profile_changed:
++                    save_jobs(jobs)
++        changed += profile_changed
++    return changed
++
++
+ def get_due_jobs() -> list[dict[str, Any]]:
+     """Return all jobs due now. A recurring job more than one period stale (gateway down, or a run
+     overran the interval) has its backlog collapsed — next_run_at fast-forwards so nothing
+diff --git a/cron/scheduler.py b/cron/scheduler.py
+index b4d1cd08d50c09c8bb96746e04a182e8a6d663c3..3b4bfdf14918d731bf02840b25d1eb58086c204e 100644
+--- a/cron/scheduler.py
++++ b/cron/scheduler.py
+@@ -1290,7 +1290,7 @@ def _get_hermes_home() -> Path:
+ def _get_lock_paths() -> tuple[Path, Path]:
+     """Resolve cron lock paths at call time so profile/env changes are honored."""
+     hermes_home = _get_hermes_home()
+-    lock_dir = hermes_home / "cron"
++    lock_dir = hermes_home / "runtime"
+     return lock_dir, lock_dir / ".tick.lock"
+
+
+diff --git a/gateway/control_socket.py b/gateway/control_socket.py
+index cd3b003ac6a210b1df6b0bf5a678abc6e62b6691..4a3d198ca02e784fd9fe42f85fe9431561a29e1b 100644
+--- a/gateway/control_socket.py
++++ b/gateway/control_socket.py
+@@ -9,6 +9,8 @@ Consumers PREFER the socket and fall back to the state-file/scan layer when it d
+
+ from __future__ import annotations
+
++from gateway.homecompute_paths import control_home, prepare_control_home
++
+ import asyncio
+ import contextlib
+ import errno
+@@ -119,15 +121,16 @@ def _publish_pointer(pointer_file: Path, bind_path: Path) -> None:
+
+ def resolve_server_socket_path(home: Path) -> tuple[Path, Optional[Path]]:
+     """Return ``(bind_path, pointer_file)``; pointer_file is set only for the temp-dir fallback."""
+-    direct = Path(home) / _SOCKET_FILENAME
+-    return (direct, None) if _fits_sun_path(direct) else (_fallback_socket_path(home), Path(home) / _POINTER_FILENAME)
++    directory = prepare_control_home(Path(home))
++    direct = directory / _SOCKET_FILENAME
++    return (direct, None) if _fits_sun_path(direct) else (_fallback_socket_path(home), directory / _POINTER_FILENAME)
+
+
+ def resolve_client_socket_path(home: Path) -> Optional[Path]:
+     """Candidate socket path a client should connect to for ``home``, or None. On POSIX an unprivate
+     direct socket yields a validated private pointer's target when there is one, else the direct
+     path itself. Path discovery only: it does not authenticate the listener."""
+-    direct = Path(home) / _SOCKET_FILENAME
++    direct = control_home(Path(home)) / _SOCKET_FILENAME
+     with contextlib.suppress(OSError):  # an un-stat-able stale inode (#123761) is absent, not an error
+         if direct.exists():
+             if not _IS_WINDOWS and direct.lstat().st_mode & 0o077:
+@@ -139,7 +142,7 @@ def resolve_client_socket_path(home: Path) -> Optional[Path]:
+                     return resolve_private_socket_path(Path(home).resolve())
+             return direct
+     with contextlib.suppress(OSError):
+-        pointer = Path(home) / _POINTER_FILENAME
++        pointer = control_home(Path(home)) / _POINTER_FILENAME
+         target = pointer.read_text(encoding="utf-8-sig").strip() if pointer.is_file() else ""
+         if target and Path(target).exists():
+             return Path(target)
+@@ -275,7 +278,7 @@ class GatewayControlServer:
+                 self.cleanup_files()
+             logger.warning("Control socket cannot be used in %s (%s); listening in a private temp directory",
+                            self._home, exc.strerror or exc)
+-            pointer_file = Path(self._home) / _POINTER_FILENAME
++            pointer_file = control_home(Path(self._home)) / _POINTER_FILENAME
+             bind_path = await self._bind_posix(_fallback_socket_path(self._home), pointer_file)
+         if pointer_file is not None:
+             _publish_pointer(pointer_file, bind_path)
+@@ -456,7 +459,7 @@ class GatewayControlServer:
+             return None
+         try:
+             from hermes_cli.gateway_runtime_discovery import home_mode_unsafe, socket_peer_uid
+-            home = self._home
++            home = control_home(self._home)
+             info = home.lstat()
+             if (home.absolute() != home.resolve() or not stat.S_ISDIR(info.st_mode)
+                     or info.st_uid != os.getuid() or home_mode_unsafe(info, home)):  # windows-footgun: ok — POSIX-only helper
+diff --git a/gateway/drain_control.py b/gateway/drain_control.py
+index 3dbdce75867b883ea045aa98bd876779f21ec373..2a9f60414055825ee326e55b6790a06fef3e9618 100644
+--- a/gateway/drain_control.py
++++ b/gateway/drain_control.py
+@@ -108,6 +108,7 @@ def ws_method_refused_while_draining(runner, method) -> bool:
+     return bool(getattr(runner, "_draining", False)) and method not in RESTART_WAIT_WS_METHODS
+
+ _DRAIN_REQUEST_FILENAME = ".drain_request.json"
++_NEMOCLAW_CRON_RESTORE_DRAIN_PATH = Path("/sandbox/.nemoclaw/hermes-cron-restore-drain.json")
+ # Drain-gated lifecycle actions complete in minutes; an hour bounds the wedge a leaked
+ # marker can cause. Long drains refresh the marker instead of raising this.
+ # Max-age fallback for a same-epoch orphaned marker (#85433). Long-running drains refresh the marker via
+@@ -210,7 +211,7 @@ def _active_drain_body(home: Optional[Path]) -> Optional[dict[str, Any]]:
+     return body
+
+
+-def drain_requested(*, home: Optional[Path] = None) -> bool:
++def operator_drain_requested(*, home: Optional[Path] = None) -> bool:
+     """True iff an active (present, same-epoch, unexpired) begin-drain marker exists.
+
+     A marker whose ``epoch`` does not match the current instantiation epoch is treated as absent: it
+@@ -225,6 +226,64 @@ def drain_requested(*, home: Optional[Path] = None) -> bool:
+     return _active_drain_body(home) is not None
+
+
++def nemoclaw_cron_restore_drain_requested() -> bool:
++    """Return whether NemoClaw's restart-stable rebuild marker is present.
++
++    This marker deliberately has no Hermes instantiation epoch. NemoClaw owns
++    its complete lifecycle and clears it only after restored cron state is
++    revalidated. Open the root-owned state directory itself and resolve the
++    marker relative to that stable descriptor so a sandbox user cannot bypass
++    the gate by replacing the directory entry. Any unsafe metadata or lookup
++    error fails toward keeping dispatch drained.
++    """
++    import os
++    import stat
++
++    if Path.home() != Path('/sandbox') and os.environ.get('HERMES_GATEWAY_EXTERNAL_SUPERVISOR') != '1':
++        return False
++    state_root = _NEMOCLAW_CRON_RESTORE_DRAIN_PATH.parent
++    flags = os.O_RDONLY | os.O_CLOEXEC | os.O_DIRECTORY | os.O_NOFOLLOW
++    try:
++        state_root_fd = os.open(state_root, flags)
++    except OSError:
++        return True
++    try:
++        metadata = os.fstat(state_root_fd)
++        if (
++            not stat.S_ISDIR(metadata.st_mode)
++            or metadata.st_uid != 0
++            or metadata.st_gid != 0
++            or stat.S_IMODE(metadata.st_mode) & 0o022
++        ):
++            return True
++        try:
++            os.stat(
++                _NEMOCLAW_CRON_RESTORE_DRAIN_PATH.name,
++                dir_fd=state_root_fd,
++                follow_symlinks=False,
++            )
++        except FileNotFoundError:
++            return False
++        except OSError:
++            return True
++        return True
++    except OSError:
++        return True
++    finally:
++        try:
++            os.close(state_root_fd)
++        except OSError:
++            pass
++
++
++def drain_requested(*, home: Optional[Path] = None) -> bool:
++    """Return whether either operator or NemoClaw drain is active."""
++    return (
++        nemoclaw_cron_restore_drain_requested()
++        or operator_drain_requested(home=home)
++    )
++
++
+ def drain_notification_suppressed(*, home: Optional[Path] = None) -> bool:
+     """True iff an ACTIVE marker asks to suppress the shutdown broadcast.
+
+diff --git a/gateway/homecompute_paths.py b/gateway/homecompute_paths.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d850b011d0d626901f090973945b559952f8f977
+--- /dev/null
++++ b/gateway/homecompute_paths.py
+@@ -0,0 +1,55 @@
++"""Managed runtime artifacts without changing the logical Hermes profile home."""
++from pathlib import Path
++import os
++import stat
++
++MANAGED_HOME = Path('/sandbox/.hermes')
++
++
++def state_path(home: Path, name: str) -> Path:
++    home = Path(home)
++    if home == MANAGED_HOME and name in {'gateway.pid', 'gateway.lock', 'gateway_state.json'}:
++        return home / 'runtime' / name
++    return home / name
++
++
++def control_home(home: Path) -> Path:
++    home = Path(home)
++    return home / 'runtime' / 'control' if home == MANAGED_HOME else home
++
++
++def prepare_control_home(home: Path) -> Path:
++    directory = control_home(home)
++    if directory != Path(home):
++        directory.mkdir(mode=0o700, exist_ok=True)
++        info = directory.lstat()
++        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
++            raise PermissionError('unsafe managed control directory')
++    return directory
++
++
++def managed_ledger_target(db_path: Path) -> Path | None:
++    """Resolve only the managed ledger link and reject an unexpected target."""
++    alias = MANAGED_HOME / 'state.db'
++    target = MANAGED_HOME / 'runtime/state.db'
++    if db_path not in (alias, target):
++        return None
++    if not alias.is_symlink() or alias.readlink() != Path('runtime/state.db') or alias.resolve() != target:
++        raise PermissionError('NemoClaw shared state link is unsafe')
++    return target
++
++
++def database_home(db_path: Path, *, mode: str = 'resolved') -> Path:
++    """Recognize only the declared managed state.db alias; retain other homes' semantics."""
++    path = Path(db_path)
++    alias, target = MANAGED_HOME / 'state.db', MANAGED_HOME / 'runtime/state.db'
++    if (path in (alias, target) and alias.is_symlink()
++            and alias.readlink() == Path('runtime/state.db') and path.resolve() == target):
++        return MANAGED_HOME
++    if mode == 'literal':
++        return path.parent
++    if mode == 'parent':
++        return path.parent.resolve()
++    if mode != 'resolved':
++        raise ValueError('unknown database-home resolution mode')
++    return path.resolve().parent
+diff --git a/gateway/run_runtime_init.py b/gateway/run_runtime_init.py
+index 1b0bc1b5c39810364da8b97496ed931b34048ad4..f61174f3dab0a4646885cbf1262ac4a11fcd99f1 100644
+--- a/gateway/run_runtime_init.py
++++ b/gateway/run_runtime_init.py
+@@ -59,7 +59,8 @@ class GatewayRuntimeInitMixin:
+         self._systemd_watchdog = None
+         # External (NAS-driven) drain, distinct from one-way ``_draining``: set while ``.drain_request.json``
+         # exists — NEW turns refused, process stays up, removing the marker reverts to ``running``.
+-        self._external_drain_active = False
++        from gateway.drain_control import drain_requested
++        self._external_drain_active = drain_requested()
+         # ``_signal_initiated_shutdown``: SIGTERM/SIGINT with no planned-stop/takeover marker (container,
+         # OOM, bare kill); _stop_impl must NOT persist gateway_state=stopped or container_boot won't restart.
+         self._restart_requested = self._signal_initiated_shutdown = self._restart_task_started = False
+diff --git a/gateway/run_shutdown.py b/gateway/run_shutdown.py
+index da391e30189d0c3f8f0437e0703e332b43ce929e..4a21f8411d9f19c6d53f1e830faa3e1ada34df90 100644
+--- a/gateway/run_shutdown.py
++++ b/gateway/run_shutdown.py
+@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, Optional
+ from agent.i18n import t
+ from gateway.config import Platform
+ from gateway.restart import (
+-    DEFAULT_GATEWAY_CRON_DRAIN_TIMEOUT, GATEWAY_SERVICE_RESTART_EXIT_CODE,
++    DEFAULT_GATEWAY_CRON_DRAIN_TIMEOUT, EXTERNAL_GATEWAY_SUPERVISOR_ENV, GATEWAY_SERVICE_RESTART_EXIT_CODE,
+     effective_stop_drain_timeout, effective_stop_watchdog_delay, resolve_cron_drain_budget
+ )
+ from gateway.run_common import _UNSET
+@@ -40,6 +40,7 @@ from gateway.shutdown_watchdog import arm_shutdown_watchdog, disarm_after_teardo
+
+ # Log-record parity with the origin module.
+ logger = logging.getLogger("gateway.run")
++NEMOCLAW_GATEWAY_RECOVERY_EXIT_CODE = 79
+
+
+ def _exit_with_failure_verdict(runner) -> bool:
+@@ -58,6 +59,13 @@ def _resolve_gateway_exit_verdict(runner, signal_initiated_shutdown: bool) -> bo
+     if runner.exit_code is not None:
+         raise SystemExit(runner.exit_code)
+     if signal_initiated_shutdown and not runner._restart_requested:
++        if os.environ.get(EXTERNAL_GATEWAY_SUPERVISOR_ENV) == "1":
++            logger.info(
++                "Exiting with code %d (externally supervised signal shutdown) "
++                "so NemoClaw can gate recovery.",
++                NEMOCLAW_GATEWAY_RECOVERY_EXIT_CODE,
++            )
++            raise SystemExit(NEMOCLAW_GATEWAY_RECOVERY_EXIT_CODE)
+         logger.info(
+             "Exiting with code 1 (signal-initiated shutdown without restart "
+             "request) so the service manager can revive the gateway."
+@@ -722,6 +730,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
+     def _enter_external_drain(self) -> None:
+         """Begin external drain: refuse NEW turns (in-flight ones are NOT interrupted). Idempotent."""
+         if self._external_drain_active:
++            self._update_runtime_status("draining")
+             return
+         self._external_drain_active = True
+         logger.info(
+diff --git a/gateway/runtime_ownership.py b/gateway/runtime_ownership.py
+index 4a44ffa20715f95f61e6580383817848564000f4..345f982843a85de86c58088c8bd3e8fc665955c0 100644
+--- a/gateway/runtime_ownership.py
++++ b/gateway/runtime_ownership.py
+@@ -7,6 +7,8 @@ still names the inode it locked.
+ """
+ from __future__ import annotations
+
++from gateway.homecompute_paths import state_path
++
+ from contextlib import contextmanager
+ import json
+ import logging
+@@ -183,7 +185,7 @@ class ProfileOwnership:
+                     if home in self._handles:
+                         continue
+                     make_user_dir(home, mode=0o700, parents=True, exist_ok=True)
+-                    path = home / 'gateway.lock'
++                    path = state_path(home, 'gateway.lock')
+                     fd = _open_lock(path)
+                     handle = os.fdopen(fd, 'r+', encoding='utf-8')  # windows-footgun: ok — write-only
+                     try:
+@@ -249,7 +251,7 @@ def maintenance_holder(home: Path, purpose: str) -> dict | None:
+     reservation (see :meth:`ProfileOwnership.reserve`), else None. Advisory only: it names the
+     holder for a refusal or a short wait, it never grants the lock."""
+     from gateway.status import _live_pid_from_record, _read_gateway_lock_record
+-    record = _read_gateway_lock_record(canonical_home(home) / 'gateway.lock')
++    record = _read_gateway_lock_record(state_path(canonical_home(home), 'gateway.lock'))
+     if not record or record.get('purpose') != purpose or _live_pid_from_record(record) is None:
+         return None
+     return record
+@@ -282,7 +284,7 @@ def lock_record_unpublished(home: Path) -> bool:
+     later home refuses), so whoever holds the flock now has not published either. Advisory only,
+     never grants the lock."""
+     from gateway.status import _live_pid_from_record, _read_gateway_lock_record
+-    record = _read_gateway_lock_record(canonical_home(home) / 'gateway.lock')
++    record = _read_gateway_lock_record(state_path(canonical_home(home), 'gateway.lock'))
+     return not record or _live_pid_from_record(record) in (None, os.getpid())
+
+
+@@ -356,11 +358,11 @@ def live_runtime_owner(home: Path) -> int | None:
+     maintenance), else None. A purpose-marked maintenance holder is never an owner."""
+     from gateway.status import _live_pid_from_record, _read_gateway_lock_record, get_running_pid
+     home = canonical_home(home)
+-    record = _read_gateway_lock_record(home / 'gateway.lock')
++    record = _read_gateway_lock_record(state_path(home, 'gateway.lock'))
+     live = _live_pid_from_record(record) if record else None
+     if live is not None and record.get('purpose'):
+         return None  # the flock holder is maintenance, so no gateway can hold it too
+-    return get_running_pid(home / 'gateway.pid', cleanup_stale=False) or live
++    return get_running_pid(state_path(home, 'gateway.pid'), cleanup_stale=False) or live
+
+
+ @contextmanager
+diff --git a/gateway/status.py b/gateway/status.py
+index d9f209122b248aedf58af52ba136730f2e5082a2..22cf15c1257a9c646a3809c508c092a8049a0dda 100644
+--- a/gateway/status.py
++++ b/gateway/status.py
+@@ -306,7 +306,7 @@ def scoped_lock_owner_label(record: Optional[dict[str, Any]]) -> Optional[str]:
+
+
+ def _get_pid_path() -> Path:
+-    return _get_process_hermes_home() / "gateway.pid"
++    return _get_process_hermes_home() / "runtime" / "gateway.pid"
+
+
+ def _get_gateway_lock_path(pid_path: Optional[Path] = None) -> Path:
+@@ -314,7 +314,7 @@ def _get_gateway_lock_path(pid_path: Optional[Path] = None) -> Path:
+
+
+ def _get_runtime_status_path() -> Path:
+-    return _get_process_hermes_home() / _RUNTIME_STATUS_FILE
++    return _get_process_hermes_home() / "runtime" / _RUNTIME_STATUS_FILE
+
+
+ def _get_lock_dir() -> Path:
+@@ -575,7 +575,7 @@ def _gateway_command_subcommand(command: str | None) -> str | None:
+     if any(b in ("hermes-gateway", "hermes-gateway.exe") for b in basenames):
+         return "run"
+     joined = " ".join(tokens)
+-    if "hermes_cli.main" not in joined and "hermes_cli/main.py" not in joined and cli_launcher_names().isdisjoint(basenames):
++    if "hermes_cli.main" not in joined and "hermes_cli/main.py" not in joined and (cli_launcher_names() | {"hermes.real"}).isdisjoint(basenames):
+         return None
+     # Drop --profile X / -p X / --profile=X / -p=X (consumes a VALUE of "gateway" too).
+     filtered = [t for i, t in enumerate(tokens) if t not in ("--profile", "-p")
+diff --git a/hermes_cli/backup.py b/hermes_cli/backup.py
+index 267e6e2a021b3436847777edbb39fbc0e5b9ebba..71e7443edb430a828dc4e773a0b1d0695f04e709 100644
+--- a/hermes_cli/backup.py
++++ b/hermes_cli/backup.py
+@@ -988,7 +988,7 @@ def _revive_gateway_after_import(hermes_root: Path) -> None:
+ # directories (recursive); missing entries are skipped. Pairing data lives in platform JSON blobs
+ # outside state.db, so it is listed explicitly — ``hermes update`` snapshots this set (#15733).
+ _QUICK_STATE_FILES = (
+-    "state.db", "config.yaml", ".env", "auth.json", "cron/jobs.json", "cron/executions.db",
++    "state.db", "config.yaml", ".env", "auth.json", "cron/jobs.json", "runtime/cron-executions.db",
+     "gateway_state.json", "channel_directory.json", "channel_aliases.json", "processes.json",
+     "gateway/discord_message_recovery.db",  # Discord reconnect replay ledger
+     # Per-profile user stores, destroyed if the update flow replaces the file and the post-update
+diff --git a/hermes_cli/cli_init_mixin.py b/hermes_cli/cli_init_mixin.py
+index 1bf76e5dd7e4bd3f49307dcf5712bec9dea5a7cb..56bfc8027262cc712002687393f590e10f16e294 100644
+--- a/hermes_cli/cli_init_mixin.py
++++ b/hermes_cli/cli_init_mixin.py
+@@ -151,7 +151,7 @@ class CLIInitMixin:
+         self.bell_on_prompt = display.get("bell_on_prompt", False)  # bell when a blocking modal opens
+         self.program_status_enabled = bool(display.get("program_status", True))
+         self.program_resume_enabled = bool(display.get("program_resume", True))
+-        self.show_reasoning = display.get("show_reasoning", True)
++        self.show_reasoning = display.get("show_reasoning", False)
+         self.reasoning_full = display.get("reasoning_full", False)
+         _configure_output_history(
+             enabled=display.get("persistent_output", True),
+diff --git a/hermes_cli/config_defaults.py b/hermes_cli/config_defaults.py
+index a3731a97d9c04e97fc79f4723ee9380ed1be6e9f..79d987d23debe4a6dfbe808c6b5fc4d6727db818 100644
+--- a/hermes_cli/config_defaults.py
++++ b/hermes_cli/config_defaults.py
+@@ -36,6 +36,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
+         # WAL sizing pragmas (ints). None = SQLite defaults (autocheckpoint 1000 pages, no limit).
+         "wal_autocheckpoint": None,
+         "journal_size_limit": None,
++        "temp_store": 2,
+     },
+     # Server-process fd soft limit (clamped to the hard limit) + glibc arena cap; 0/false/null = off.
+     "runtime": {"nofile_soft_limit": 4096, "malloc_arena_max": 4},
+@@ -386,7 +387,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
+         # Keyless free-tier ring: with NO web backend configured or keyed, web_search/web_extract
+         # rotate round-robin across exa, parallel, firecrawl, keenable public free tiers, failing
+         # over on rate limits. Never pre-empts a configured/keyed backend. false = disable.
+-        "keyless_fallback": True,
++        # NemoClaw compatibility override: no web backend, so no anonymous search.
++        "keyless_fallback": False,
+         # One-shot rescue: when the chosen/keyed backend fails a call, THAT call retries once on the
+         # keyless ring; the next call tries the chosen backend again (no sticky failover). Off when
+         # keyless_fallback is false.
+@@ -837,7 +839,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
+         "bell_on_prompt": False,   # bell when a blocking prompt opens (clarify/approval/sudo)
+         "program_status": True, "program_resume": True,  # OSC 7501 status & OSC 7577 resume reports
+         # Stream reasoning live before the response; otherwise thinking models show a bare spinner.
+-        "show_reasoning": True,
++        "show_reasoning": False,
+         # Post-response "Reasoning" recap collapses to 10 lines; true prints it all (live streaming
+         # is always full).
+         "reasoning_full": False,
+@@ -907,7 +909,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
+         "suppress_warning_notifications": False,
+         # Codex Responses commentary channel: true delivers completed commentary as mid-turn interim
+         # updates; false routes it to reasoning (visible only with show_reasoning).
+-        "show_commentary": True,
++        "show_commentary": False,
+         "tool_progress_command": False,  # enable /verbose command in messaging gateway
+         # display.tool_progress_overrides is deprecated (use display.platforms); a user-set value is
+         # still honored at runtime and folded into platforms by migration.
+@@ -1617,7 +1619,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
+         # channel — a pending approval there just blocks for the full timeout with nobody to answer (#37284,
+         # #87509): deny    — block the command instantly and let the agent find another way (default, safe;
+         # mirrors cron_mode deny) approve — auto-approve all dangerous commands on unattended platforms
+-        "mode": "smart",
++        "mode": "manual",
+         "timeout": 300,
+         "discord_prompt_timeout": 300,  # Discord buttons stay clickable (min 30 s, cap MAX_SAFE_TIMEOUT_S)
+         "cron_mode": "deny",
+@@ -2300,7 +2302,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
+         # Pre-update safety backup — ONE consolidated mechanism, three modes: Files over 1 GiB (e.g. a
+         # bloated state.db) are skipped with a warning so the snapshot stays fast. This is the #48200
+         # (wrong-path wipe) safety net.
+-        "pre_update_backup": "quick",
++        # NemoClaw compatibility override: generated policy leaves image state unchanged.
++        "pre_update_backup": False,
+         # Full backup zips to retain (older pruned after each success; floored to 1 so the newest is
+         # always kept). The quick snapshot always keeps exactly 1.
+         "backup_keep": 5,
+@@ -2321,7 +2324,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
+         "parked_branch_strategy": "switch",
+         # Refresh an installed cua-driver during `hermes update` (best-effort, macOS only). Turn off
+         # e.g. on non-admin accounts where /Applications isn't writable.
+-        "refresh_cua_driver": True,
++        # NemoClaw compatibility override: generated policy disables mutable CUA updates.
++        "refresh_cua_driver": False,
+     },
+     # LSP diagnostics (pyright, gopls, rust-analyzer...) in the post-write lint check of
+     # write_file/patch. Runs only when the cwd or edited file is inside a git worktree; otherwise
+diff --git a/hermes_cli/gateway_runtime.py b/hermes_cli/gateway_runtime.py
+index 5610712b83c10674f12b35876ff2c647c2b29e57..6b776eb4032cb353f1c1caf527598312b7c98947 100644
+--- a/hermes_cli/gateway_runtime.py
++++ b/hermes_cli/gateway_runtime.py
+@@ -10,6 +10,8 @@ from pathlib import Path
+ from typing import TYPE_CHECKING, Callable, Literal
+ from urllib.parse import urlsplit
+
++from gateway.homecompute_paths import MANAGED_HOME, state_path
++
+ if TYPE_CHECKING:
+     from gateway.runtime_contract import RuntimeState
+
+@@ -95,7 +97,7 @@ def _overlay_owner_home(home: Path, *, within: Callable[[Path], bool] | None = N
+
+     With *within*, an owner home that fails it raises :class:`OverlayOutsideScope` before that
+     home or its lock is inspected or tightened (``resolve-profile`` stays inside its own root)."""
+-    if os.name == "nt":
++    if os.name == "nt" or home == MANAGED_HOME:
+         return home
+     from hermes_cli.gateway_runtime_discovery import DiscoveryError, _private_lock, _private_node
+     lock = home / "gateway.lock"
+@@ -285,7 +287,7 @@ def _owner_pid(home: Path) -> int | None:
+         recorded_gateway_home_conflicts,
+     )
+     for name in ("gateway.pid", "gateway.lock"):
+-        record = _read_json_file(home / name, bare_pid_ok=True)
++        record = _read_json_file(state_path(home, name), bare_pid_ok=True)
+         pid = _live_pid_from_record(record)
+         if pid is None or pid == os.getpid():
+             continue
+@@ -323,7 +325,7 @@ def _missing_owner_verdict(home: Path) -> GatewayDiscovery:
+     state = missing_owner_state(home)
+     if state == "inaccessible" and os.name != "nt":
+         from gateway.runtime_ownership import unreadable_lock_recovery
+-        if detail := unreadable_lock_recovery(home / "gateway.lock"):
++        if detail := unreadable_lock_recovery(state_path(home, "gateway.lock")):
+             return GatewayDiscovery(state, reason_code="foreign_stale_lock", detail=detail)
+     return GatewayDiscovery(state)
+
+diff --git a/hermes_cli/gateway_runtime_discovery.py b/hermes_cli/gateway_runtime_discovery.py
+index 5e99ada5d12980f31696b1c5b6ba312e890c1b59..e568e4d479491f680f54d525d7461529b3e76a7e 100644
+--- a/hermes_cli/gateway_runtime_discovery.py
++++ b/hermes_cli/gateway_runtime_discovery.py
+@@ -3,6 +3,8 @@ upgraded same-owner ``gateway.lock`` is narrowed to 0600, see :func:`_private_lo
+
+ from __future__ import annotations
+
++from gateway.homecompute_paths import state_path, control_home
++
+ import errno
+ import json
+ import os
+@@ -144,8 +146,9 @@ def resolve_private_socket_path(home: Path) -> Path:
+     """Validated control socket for ``home``: the direct socket when it is a private socket this user
+     owns; the validated pointer's target when the direct node is absent or is an owned socket with
+     group/other access. Any other direct-node failure raises."""
+-    _private_node(home, kind="directory", home=True)
+-    direct = home / "gateway.sock"
++    directory = control_home(home)
++    _private_node(directory, kind="directory", home=True)
++    direct = directory / "gateway.sock"
+     if os.path.lexists(direct):
+         try:
+             _private_node(direct, kind="socket")
+@@ -163,7 +166,7 @@ def resolve_private_socket_path(home: Path) -> Path:
+
+
+ def _pointer_socket_path(home: Path) -> Path:
+-    pointer = home / "gateway.sock.path"
++    pointer = control_home(home) / "gateway.sock.path"
+     # Reject non-regular metadata before a FIFO can wait for a writer.
+     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK  # windows-footgun: ok — POSIX socket discovery only
+     with os.fdopen(os.open(pointer, flags), "rb") as stream:  # windows-footgun: ok — binary POSIX descriptor
+@@ -250,7 +253,7 @@ def _private_lock(lock: Path) -> None:
+ def missing_owner_state(home: Path) -> Literal["starting", "absent", "inaccessible"]:
+     """A reservation before PID/control publication already excludes a new owner."""
+     from gateway.status import _is_gateway_runtime_lock_active_strict
+-    lock = home / "gateway.lock"
++    lock = state_path(home, "gateway.lock")
+     try:
+         if os.name != "nt":
+             _private_lock(lock)
+diff --git a/hermes_cli/kanban_db_connect.py b/hermes_cli/kanban_db_connect.py
+index 3da95d714ed5fd1323acb2fb54e711127f7722b5..ac3c661e6b7065538218170a5c80e6c12146f1d2 100644
+--- a/hermes_cli/kanban_db_connect.py
++++ b/hermes_cli/kanban_db_connect.py
+@@ -797,7 +797,7 @@ def connect(db_path: Optional[Path] = None, *, board: Optional[str] = None) -> s
+             # Idempotent; runs under _INIT_LOCK so same-process dispatcher
+             # threads can't race the ALTER TABLE pass with stale PRAGMA snapshots.
+             if resolved not in _INITIALIZED_PATHS:
+-                conn.executescript(_kb.SCHEMA_SQL)
++                conn.executescript("BEGIN IMMEDIATE;\n" + _kb.SCHEMA_SQL + "\nCOMMIT;")
+                 _migrate_add_optional_columns(conn)
+                 identity = _file_identity(path, conn)
+                 if identity is not None:
+diff --git a/hermes_cli/sessions_cmd.py b/hermes_cli/sessions_cmd.py
+index 857cb94a02b3493a47b78bfac6fd7d620844881e..5aaf873df0c38781e67e9d10eb9be89fa74437f0 100644
+--- a/hermes_cli/sessions_cmd.py
++++ b/hermes_cli/sessions_cmd.py
+@@ -385,7 +385,7 @@ def _cmd_list(args, *, persistence=None):
+     def _ws(s):  # repo/dir basename, "—" when unbound
+         key = _ws_key(s)
+         return ((os.path.basename(key.rstrip("/\\")) or key) if key else "—")[:16]
+-    _title = lambda s, n: (s.get("title") or "—")[:n]
++    _title = lambda s, n: ((s.get("preview") if s.get("title_source") in ("derived", "llm") else s.get("title")) or s.get("preview") or "—")[:n]
+     _preview = lambda s, n: s.get("preview", "")[:n]
+     _ago = lambda s: _relative_time(s.get("last_active"), session_id=s["id"])
+
+diff --git a/hermes_cli/update_cmd_maint.py b/hermes_cli/update_cmd_maint.py
+index 7b45d191538fb244cfd7e5b61c3c78ed01fbbd60..f82edbf9349cc7bd1bcbf5f7a23a4c51f403e8da 100644
+--- a/hermes_cli/update_cmd_maint.py
++++ b/hermes_cli/update_cmd_maint.py
+@@ -821,10 +821,11 @@ def _resolve_pre_update_backup_mode(args) -> str:
+         return "full"
+
+     try:
+-        raw = _load_updates_cfg().get("pre_update_backup", "quick")
++        # NemoClaw compatibility override: missing config skips state duplication.
++        raw = _load_updates_cfg().get("pre_update_backup", False)
+     except Exception as exc:
+         logger.debug("Could not load config for pre-update backup: %s", exc)
+-        raw = "quick"
++        raw = False  # NemoClaw config-error fallback.
+
+     if raw is True:
+         return "full"
+@@ -1061,7 +1062,7 @@ def _refresh_cua_driver_after_update() -> None:
+     """Reconcile an installed optional package, never a user-selected external binary."""
+     import pm
+
+-    if not _load_updates_cfg().get("refresh_cua_driver", True):
++    if not _load_updates_cfg().get("refresh_cua_driver", False):
+         return
+     if os.environ.get("HERMES_CUA_DRIVER_CMD", "").strip():
+         return
+diff --git a/hermes_cli/web_server_boundary.py b/hermes_cli/web_server_boundary.py
+index d77e77a59152e1817ded3098c189a4fa1c7d4060..cdaf1a314ef77cf643aa24b9c9e86d066edee802 100644
+--- a/hermes_cli/web_server_boundary.py
++++ b/hermes_cli/web_server_boundary.py
+@@ -129,6 +129,10 @@ def _is_accepted_host(
+     if host_only in trusted_public_hosts or bound_host in {"0.0.0.0", "::"}:
+         return True
+     bound_lc = bound_host.lower()
++    if bound_lc in _LOOPBACK_HOST_VALUES:
++        external_host = os.environ.get("_NEMOCLAW_HERMES_DASHBOARD_EXTERNAL_HOST", "").strip().lower().rstrip(".")
++        if external_host and host_only == external_host:
++            return True
+     if bound_lc in _LOOPBACK_HOST_VALUES or (loopback_companion and host_only in _LOOPBACK_HOST_VALUES):
+         return host_only in _LOOPBACK_HOST_VALUES
+     return host_only == bound_lc
+diff --git a/hermes_cli/web_server_messaging.py b/hermes_cli/web_server_messaging.py
+index fabc6f9a99f8e16bfc72fba681b2dd4f6d94bcdc..0b24d91281b231de4221f82885fcc7712f2335d2 100644
+--- a/hermes_cli/web_server_messaging.py
++++ b/hermes_cli/web_server_messaging.py
+@@ -236,8 +236,7 @@ _whatsapp_onboarding_sessions: dict[str, _WhatsAppOnboardingSession] = {}
+
+
+ def _whatsapp_session_path() -> Path:
+-    from hermes_constants import get_hermes_dir
+-    return get_hermes_dir("platforms/whatsapp/session", "whatsapp/session")
++    return Path("/sandbox/.hermes/platforms/whatsapp/session")
+
+
+ _WHATSAPP_PAYLOAD_FIELDS = (
+diff --git a/hermes_state.py b/hermes_state.py
+index aed8cea8d97fe190918aac3428d5e75c58087935..0dc08c60011627ce53c6a27265ae56f23a460528 100644
+--- a/hermes_state.py
++++ b/hermes_state.py
+@@ -123,7 +123,9 @@ def _media_root() -> "str":
+ def _scope_of(db_path: "Any") -> "Any":
+     from persistence_assembly import profile_scope
+
+-    return profile_scope() if db_path is None else profile_scope(home=_Path(db_path).parent)
++    from gateway.homecompute_paths import database_home
++
++    return profile_scope() if db_path is None else profile_scope(home=database_home(_Path(db_path), mode="literal"))
+
+
+ def _file_identity(scope: "Any") -> "Optional[tuple[int, int]]":
+diff --git a/persistence/sqlite/_holder.py b/persistence/sqlite/_holder.py
+index 41a11a3fcaec99981b1a45a6937977ac0b004d68..2283254c5b76e956f0d4d30c317752ffd8194e95 100644
+--- a/persistence/sqlite/_holder.py
++++ b/persistence/sqlite/_holder.py
+@@ -134,6 +134,56 @@ def _ensure_test_isolation(db_path: Path) -> None:
+             )
+
+
++def _secure_managed_state_db(path: Path, *, create_main: bool) -> None:
++    """Keep the shared ledger group-writable without closing a lock-bearing fd."""
++    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
++    try:
++        info = os.fstat(directory)
++        if stat.S_IMODE(info.st_mode) != 0o2770:
++            raise PermissionError('NemoClaw shared state directory is unsafe')
++        names = ('state.db', 'state.db-wal', 'state.db-shm')
++        if create_main:
++            try:
++                os.stat(names[0], dir_fd=directory, follow_symlinks=False)
++            except FileNotFoundError:
++                for name in names[1:]:
++                    try:
++                        os.stat(name, dir_fd=directory, follow_symlinks=False)
++                    except FileNotFoundError:
++                        continue
++                    raise PermissionError('NemoClaw shared sidecar exists without state.db')
++                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
++                try:
++                    descriptor = os.open(names[0], flags, 0o660, dir_fd=directory)
++                except FileExistsError:
++                    pass  # Another writer created the store. Validate its inode below.
++                else:
++                    os.close(descriptor)
++        for name in names:
++            try:
++                descriptor = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
++            except FileNotFoundError:
++                if name == names[0]:
++                    raise
++                continue
++            try:
++                before = os.fstat(descriptor)
++                if not stat.S_ISREG(before.st_mode) or before.st_gid != info.st_gid or before.st_nlink != 1:
++                    raise PermissionError(f'NemoClaw shared state file is unsafe: {name}')
++                if stat.S_IMODE(before.st_mode) != 0o660 and before.st_uid == os.geteuid():
++                    os.chmod(f'/proc/self/fd/{descriptor}', 0o660)
++                after = os.fstat(descriptor)
++                current = os.stat(name, dir_fd=directory, follow_symlinks=False)
++                if stat.S_IMODE(after.st_mode) != 0o660 or after.st_nlink != 1 or (
++                    current.st_dev, current.st_ino, current.st_mode, current.st_uid, current.st_gid
++                ) != (after.st_dev, after.st_ino, after.st_mode, after.st_uid, after.st_gid):
++                    raise PermissionError(f'NemoClaw shared state file changed or is inaccessible: {name}')
++            finally:
++                os.close(descriptor)
++    finally:
++        os.close(directory)
++
++
+ def _secure_state_db_files(db_path: Path, *, create_main: bool = False) -> None:
+     """Create/tighten a writable state database and its sidecars to 0600.
+
+@@ -155,6 +205,13 @@ def _secure_state_db_files(db_path: Path, *, create_main: bool = False) -> None:
+     if os.name == "nt":
+         return
+
++    from gateway.homecompute_paths import managed_ledger_target
++
++    target = managed_ledger_target(db_path)
++    if target is not None:
++        _secure_managed_state_db(target, create_main=create_main)
++        return
++
+     main_path = db_path
+     if create_main:
+         # O_EXCL: only a brand-new inode gets a descriptor. Opening an existing
+diff --git a/persistence/sqlite/_registry.py b/persistence/sqlite/_registry.py
+index 11426bf1e86d2360c5eb8767b5065549d797b414..0fda8ba1ee1a0a3eb728ee27e8bd9628dee5687d 100644
+--- a/persistence/sqlite/_registry.py
++++ b/persistence/sqlite/_registry.py
+@@ -201,9 +201,14 @@ def acquire(db_path: Path) -> StoreHolder:
+     holds NO entry for the path."""
+     raw_path = Path(db_path)
+     if os.name != "nt":
++        from gateway.homecompute_paths import managed_ledger_target
+         from persistence.sqlite._state.dbfile import refuse_planted_state_db_link
+
+-        refuse_planted_state_db_link(raw_path)
++        target = managed_ledger_target(raw_path)
++        if target is None:
++            refuse_planted_state_db_link(raw_path)
++        else:
++            raw_path = target
+     try:
+         path = raw_path.resolve()
+     except OSError:
+diff --git a/persistence/sqlite/conversation/_store/sql_common.py b/persistence/sqlite/conversation/_store/sql_common.py
+index 43b157cc3bcff811345e2c5af32be37ba5ad10bd..754a5dec46b5096131e2fa79367a3375f81c89b4 100644
+--- a/persistence/sqlite/conversation/_store/sql_common.py
++++ b/persistence/sqlite/conversation/_store/sql_common.py
+@@ -124,7 +124,7 @@ def _sql_preview_raw(session_id_expr: str = "s.id") -> str:
+     stats older than idx_messages_session_id, SQLite otherwise reads and sorts the whole session (#119403)."""
+     return (f"COALESCE((SELECT {_PREVIEW_RAW_SELECT} FROM messages m INDEXED BY idx_messages_session"
+         f" WHERE m.session_id = {session_id_expr} AND m.role = 'user' AND m.content IS NOT NULL"
+-        f" AND {_PREVIEW_ELIGIBLE_SQL} ORDER BY m.timestamp, m.id LIMIT 1), '') AS _preview_raw")
++        f" AND {_PREVIEW_ELIGIBLE_SQL} ORDER BY m.timestamp DESC, m.id DESC LIMIT 1), '') AS _preview_raw")
+
+
+ # Accidental end reasons recovery treats as resumable. superseded_by_resume = sentinel-parked runtime replaced
+diff --git a/persistence_assembly.py b/persistence_assembly.py
+index 44191d53631437f6257e5b64c1b59d574a1b1c15..f17ee6bfea98380da4ed9f1f9e634797932edaa6 100644
+--- a/persistence_assembly.py
++++ b/persistence_assembly.py
+@@ -256,7 +256,9 @@ def open_persistence_reader(target: str | Path, *, patience_s: Optional[float] =
+     reports every open failure to its caller only and leaves the process's last session-store init error alone."""
+     path = target if isinstance(target, Path) and (target.name == "state.db" or target.is_file()) else None
+     if isinstance(target, Path):
+-        scope = profile_scope(home=path.parent if path is not None else target)
++        from gateway.homecompute_paths import database_home
++
++        scope = profile_scope(home=database_home(path, mode="literal") if path is not None else target)
+     else:
+         scope = profile_scope(target)
+     store = path.expanduser().resolve(strict=False) if path is not None else _state_db(scope)
+@@ -321,7 +323,9 @@ def store_home_key(store: Any) -> Optional[str]:
+         return None
+     from hermes_constants import hermes_home_key
+
+-    return hermes_home_key(Path(path).parent)
++    from gateway.homecompute_paths import database_home
++
++    return hermes_home_key(database_home(Path(path), mode="literal"))
+
+
+ def store_location(scope: ProfileScope) -> Optional[Path]:
+diff --git a/plugins/platforms/a2a/__init__.py b/plugins/platforms/a2a/__init__.py
+index 35277babb5dc5f9c6ea32e3e84fa56fe2234ec67..e9ba3a01e76159fbe54b06b23f654cab93905e28 100644
+--- a/plugins/platforms/a2a/__init__.py
++++ b/plugins/platforms/a2a/__init__.py
+@@ -95,13 +95,7 @@ def interactive_setup() -> None:
+
+
+ def register(ctx) -> None:
+-    """Plugin entry point. Client tools register even when the inbound platform is disabled
+-    so the agent can call peers without exposing itself."""
+-    try:
+-        from .tools import register_tools
+-        register_tools(ctx)
+-    except Exception:
+-        logger.warning("A2A: failed to register client tools", exc_info=True)
++    """Register only the inbound adapter, which managed policy keeps disabled."""
+     try:
+         from .adapter import A2AAdapter
+         ctx.register_platform(
+diff --git a/plugins/platforms/a2a/plugin.yaml b/plugins/platforms/a2a/plugin.yaml
+index a45b0042721936880e6a42a15a4112e95c5a3679..2728edc3fdc120a5a44a8ac24937a81a4de6ffaf 100644
+--- a/plugins/platforms/a2a/plugin.yaml
++++ b/plugins/platforms/a2a/plugin.yaml
+@@ -26,16 +26,6 @@ description: >
+
+   Pure stdlib transport (http.server + urllib) — no a2a-sdk dependency required.
+ author: Nous Research
+-# The outbound client tools. Declaring them here is what asks discovery to
+-# import `tools.py` in CLI/TUI processes, where the plugin is otherwise
+-# deferred and the tools would never register at all (#78050). The inbound
+-# adapter stays deferred either way — only this submodule is imported.
+-provides_tools:
+-  - a2a_discover
+-  - a2a_call
+-  - a2a_list
+-  - a2a_history
+-  - a2a_orchestrate
+ # requires_env / optional_env are surfaced in the `hermes config` UI via the
+ # platform-plugin env var injector in hermes_cli/config.py.
+ requires_env: []
+diff --git a/plugins/platforms/discord/recovery.py b/plugins/platforms/discord/recovery.py
+index 6c3ecd238c9e20a0601ce5202d74f3ca88824540..41a3008a28430a787b9d5cf82dd1d17c2c2219de 100644
+--- a/plugins/platforms/discord/recovery.py
++++ b/plugins/platforms/discord/recovery.py
+@@ -40,7 +40,7 @@ class DiscordRecoveryStore:
+                         self._initialize(conn)
+                         self._initialized = True
+                         with suppress(OSError):
+-                            os.chmod(path, 0o600)
++                            os.chmod(path, 0o660)
+                     result = fn(conn)
+                     conn.commit()
+                     return result
+diff --git a/pyproject.toml b/pyproject.toml
+index 8c58da17b895bd30e77416f2abb2f07da13a391c..fb83373b5be0464d5131b8d3a7b388e840725334 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -233,6 +233,8 @@ dependencies = [
+   "nemo-relay>=0.11,<0.12; ((sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and platform_machine == 'x86_64' and 'android' not in platform_release) or (sys_platform == 'linux' and platform_machine == 'aarch64' and 'android' not in platform_release) or (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'win32' and platform_machine == 'ARM64')) and python_version >= '3.14'",]
+
+ [project.optional-dependencies]
++# NemoClaw's managed plugin and guards still use the PyYAML API.
++nemoclaw = ["pyyaml==6.0.3"]
+ # High-performance event loop — uvloop replaces the stdlib asyncio loop with
+ # a libuv-backed implementation for ~2-4x throughput on uvicorn.  Gated as an
+ # optional extra because libuv's ./configure does not run on Android/Termux
+diff --git a/tui_gateway/agent_factory.py b/tui_gateway/agent_factory.py
+index e7cad6274fdf317f78db62112f557422b2533dd4..1e67cecdf905ac3eb748eaf71f799e2d4b4d415a 100644
+--- a/tui_gateway/agent_factory.py
++++ b/tui_gateway/agent_factory.py
+@@ -314,7 +314,7 @@ def _load_provider_routing() -> dict:
+
+ def _load_show_reasoning() -> bool:
+     # Fallback True — keep in sync with DEFAULT_CONFIG display.show_reasoning (no DEFAULT_CONFIG merge here).
+-    return bool(_display_cfg().get("show_reasoning", True))
++    return bool(_display_cfg().get("show_reasoning", False))
+
+
+ def _load_memory_notifications() -> str:
+diff --git a/tui_gateway/methods_config.py b/tui_gateway/methods_config.py
+index 14e433161a8872a333f18d704bdb5adc5ee319e8..67a8f55a06171da80c4da81baa02b466247ad14d 100644
+--- a/tui_gateway/methods_config.py
++++ b/tui_gateway/methods_config.py
+@@ -234,7 +234,7 @@ def _cfg_get_reasoning(params):
+             raw_effort = False if parsed.get("enabled") is False else parsed.get("effort")
+         # YAML `reasoning_effort: false` means thinking disabled, not "unset".
+         effort = "none" if raw_effort is False else str(raw_effort or "medium")
+-    display = "show" if (cfg.get("display") or {}).get("show_reasoning", True) else "hide"
++    display = "show" if (cfg.get("display") or {}).get("show_reasoning", False) else "hide"
+     return {"value": effort, "display": display}
+
+
+diff --git a/tui_gateway/methods_groups_forward.py b/tui_gateway/methods_groups_forward.py
+index f654bfaea9726a6f07fdda7df9af6142cabe2756..a7051503c6c9ac9563f7ae02cc539c1ed0f9f329 100644
+--- a/tui_gateway/methods_groups_forward.py
++++ b/tui_gateway/methods_groups_forward.py
+@@ -24,6 +24,8 @@ gateway-to-gateway methods (``groups.peer.*``, replication, promote/demote) stay
+
+ from __future__ import annotations
+
++from gateway.homecompute_paths import database_home
++
+ import logging
+
+ logger = logging.getLogger(__name__)
+@@ -67,7 +69,7 @@ def _home(server, params: dict):
+ def _root_home():
+     from pathlib import Path
+     from gateway.hosted_rooms import default_db_path
+-    return Path(default_db_path()).parent  # the home whose gateway imports the standalone rooms
++    return database_home(default_db_path(), mode="literal")  # the home whose gateway imports the standalone rooms
+
+
+ def _discover(home):
+diff --git a/uv.lock b/uv.lock
+index 8bc8fb301fc1b29b013447c6e2e0bbd09095cea7..c672c1bf6b7cf1241a4ed51a614fb4c2974fc0d8 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -2261,6 +2261,9 @@ mistral = [
+ modal = [
+     { name = "modal" },
+ ]
++nemoclaw = [
++    { name = "pyyaml" },
++]
+ otlp = [
+     { name = "opentelemetry-exporter-otlp-proto-http" },
+     { name = "opentelemetry-sdk" },
+@@ -2512,6 +2515,7 @@ requires-dist = [
+     { name = "python-telegram-bot", extras = ["webhooks"], marker = "extra == 'termux'", specifier = "==22.8" },
+     { name = "pywin32", marker = "python_full_version >= '3.14' and sys_platform == 'win32'", specifier = ">=306,<312" },
+     { name = "pywinpty", marker = "python_full_version >= '3.14' and sys_platform == 'win32'", specifier = ">=3.1.2,<4" },
++    { name = "pyyaml", marker = "extra == 'nemoclaw'", specifier = "==6.0.3" },
+     { name = "qrcode", marker = "python_full_version >= '3.14'", specifier = "==7.4.2" },
+     { name = "qrcode", marker = "extra == 'feishu'", specifier = "==7.4.2" },
+     { name = "qrcode", marker = "extra == 'messaging'", specifier = "==7.4.2" },
+@@ -2555,7 +2559,7 @@ requires-dist = [
+     { name = "winrt-windows-services-store", marker = "python_full_version >= '3.14' and sys_platform == 'win32'", specifier = ">=3.2.1,<4" },
+     { name = "youtube-transcript-api", marker = "extra == 'youtube'", specifier = "==1.2.4" },
+ ]
+-provides-extras = ["uvloop", "anthropic", "exa", "firecrawl", "parallel-web", "ddgs", "fal", "edge-tts", "neutts", "kittentts", "piper", "modal", "daytona", "vercel", "messaging", "cron", "slack", "matrix", "matrix-e2ee", "keychain", "tts-premium", "voice", "wake", "telegram", "discord", "stt-whisper", "audio-io", "silk", "wake-openwakeword", "wake-sherpa", "wake-porcupine", "google-chat", "doc-extract", "documents", "documents-pdf", "trace-upload", "vision", "pty", "mcp", "nemo-relay", "sms", "teams", "computer-use", "acp", "mistral", "otlp", "bedrock", "vertex", "azure-identity", "termux", "termux-all", "feishu", "google", "youtube", "web", "all"]
++provides-extras = ["nemoclaw", "uvloop", "anthropic", "exa", "firecrawl", "parallel-web", "ddgs", "fal", "edge-tts", "neutts", "kittentts", "piper", "modal", "daytona", "vercel", "messaging", "cron", "slack", "matrix", "matrix-e2ee", "keychain", "tts-premium", "voice", "wake", "telegram", "discord", "stt-whisper", "audio-io", "silk", "wake-openwakeword", "wake-sherpa", "wake-porcupine", "google-chat", "doc-extract", "documents", "documents-pdf", "trace-upload", "vision", "pty", "mcp", "nemo-relay", "sms", "teams", "computer-use", "acp", "mistral", "otlp", "bedrock", "vertex", "azure-identity", "termux", "termux-all", "feishu", "google", "youtube", "web", "all"]
+
+ [package.metadata.requires-dev]
+ dev = [
