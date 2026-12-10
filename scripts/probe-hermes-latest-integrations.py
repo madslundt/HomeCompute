@@ -67,11 +67,11 @@ print('Synthetic candidate browser configured; Mattermost listener disabled')
         metadata = call(OS + ['provider', 'get', provider])
         if expected_profile['id'] not in metadata:
             raise RuntimeError('Reviewed existing provider required')
+        call(OS + ['sandbox', 'provider', 'attach', name, provider])
         policy = 'latest/mattermost-probe-policy.yaml' if kind == 'mattermost' else 'browser-policy.yaml'
         host = 'home-core.tail479ad.ts.net' if kind == 'mattermost' else '172.18.0.1'
         call(['nemohermes', name, 'policy', 'add', '--from-file', str(ROOT / 'deploy/hermes' / policy),
               '--trusted-private-host', host, '--yes'])
-        call(OS + ['sandbox', 'provider', 'attach', name, provider])
     call(['nemohermes', name, 'stop'])
     call(['nemohermes', name, 'start'])
     for filename in ('probe_inference.py', 'probe_mattermost.py'):

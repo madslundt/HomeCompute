@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "guest qualification blocked by host disk capacity",
+  "status": "guest startup and authenticated inference passed. Integration qualification pending",
   "upstream": {
     "version": "1.0.0",
     "tag": "v1.0.0",
@@ -35,6 +35,13 @@
   "third_guest_attempt": {
     "sandbox": "hermes-v1-test",
     "result": "build stopped before sandbox creation after the host backing filesystem ran out of space"
+  },
+  "guest_retry": {
+    "source_revision": "715106a6d1f22267603daffd8279cfabbac030ca",
+    "sandbox": "hermes-v1-test",
+    "startup": "Ready",
+    "authenticated_inference": "passed automation-moe",
+    "integration_probe": "OpenShell did not confirm the authentication-only Mattermost policy before provider attachment"
   },
   "required_checks": [
     "managed CLI adapter",
