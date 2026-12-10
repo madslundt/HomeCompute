@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "guest startup and authenticated inference passed. Integration qualification pending",
+  "status": "isolated guest integration checks passed; owner client and VM boot checks pending",
   "upstream": {
     "version": "1.0.0",
     "tag": "v1.0.0",
@@ -41,7 +41,16 @@
     "sandbox": "hermes-v1-test",
     "startup": "Ready",
     "authenticated_inference": "passed automation-moe",
-    "integration_probe": "OpenShell did not confirm the authentication-only Mattermost policy before provider attachment"
+    "initial_policy_submission": "unconfirmed before provider attachment",
+    "integration_probe": {
+      "source_revision": "bb2a921a60dedca5e3f44dc2f1e92c5903092dd7",
+      "mattermost_rest_authenticated": true,
+      "mattermost_websocket_authenticated": true,
+      "mattermost_listener_enabled": false,
+      "public_browsing": true,
+      "private_browsing_denied": true,
+      "native_restart": "passed"
+    }
   },
   "required_checks": [
     "managed CLI adapter",
