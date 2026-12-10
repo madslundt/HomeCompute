@@ -21,6 +21,12 @@
     "upstream_tests_skipped": 2,
     "pm_check": []
   },
+  "first_guest_attempt": {
+    "sandbox": "hermes-v1-check",
+    "result": "gateway startup rejected the managed state.db alias",
+    "restored_profile_databases_checked": 3,
+    "session_and_message_counts_preserved": true
+  },
   "required_checks": [
     "managed CLI adapter",
     "managed policy and gateway startup",

@@ -8,7 +8,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'hermes-personal-v2'
-V1_NAME = 'hermes-v1-check'
+V1_NAME = 'hermes-v1-probe'
 OS = ['openshell', '-g', 'nemoclaw']
 PYTHON = '/opt/hermes/.venv/bin/python'
 

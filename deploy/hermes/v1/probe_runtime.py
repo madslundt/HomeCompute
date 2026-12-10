@@ -1,11 +1,12 @@
 """Offline integration gates against the installed candidate, without credentials."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 import importlib.metadata
 import os
 import stat
 import tempfile
+from unittest.mock import AsyncMock, Mock, patch
 
 
 @contextmanager
@@ -24,6 +25,33 @@ def environment(**values):
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+async def check_authority(home, ledger, foreign):
+    from gateway.run_runtime import _build_profile_authority
+
+    persistence = SimpleNamespace(scope=SimpleNamespace(profile_dir=home))
+    registry = Mock()
+    runner = SimpleNamespace(session_authorities=registry, session_runtime_descriptor={'instance_id': 'synthetic'})
+    authority = SimpleNamespace()
+    with (
+        patch('gateway.run._profile_runtime_scope', return_value=nullcontext()),
+        patch('gateway.run_runtime.open_profile_store', return_value=persistence),
+        patch('persistence_assembly.store_location', return_value=ledger) as location,
+        patch('persistence_assembly.open_persistence', return_value=persistence),
+        patch('gateway.session_authority.initialize_session_authority', new=AsyncMock(return_value=authority)),
+    ):
+        assert await _build_profile_authority(runner, 'default', home, register=True) is authority
+        registry.replace.assert_called_once_with(home, authority)
+        registry.reset_mock()
+        location.return_value = foreign
+        try:
+            await _build_profile_authority(runner, 'default', home, register=True)
+        except RuntimeError as error:
+            assert 'does not belong to the reserved profile' in str(error)
+        else:
+            raise AssertionError('foreign ledger was admitted')
+        registry.add.assert_not_called()
 
 
 def main():
@@ -114,6 +142,7 @@ def main():
             assert homecompute_paths.database_home(state) != home
             assert homecompute_paths.database_home(home / 'runtime/state.db') != home
             state.unlink(); state.symlink_to('runtime/state.db')
+            asyncio.run(check_authority(home, state, foreign / 'state.db'))
             if sys.platform == 'linux':
                 from persistence.sqlite._holder import _secure_state_db_files
                 ledger = runtime / 'state.db'
@@ -164,7 +193,7 @@ def main():
         finally:
             first.release(home); second.release(home)
             homecompute_paths.MANAGED_HOME = previous
-    print('PASS: version, Python, privacy, runtime paths, recovery, MCP proxy, browser, lock ownership and private control')
+    print('PASS: version, Python, privacy, runtime paths, recovery, MCP proxy, browser, session authority, lock ownership and private control')
 
 
 if __name__ == '__main__':

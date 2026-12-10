@@ -454,6 +454,28 @@ index 0000000000000000000000000000000000000000..d850b011d0d626901f090973945b5599
 +    if mode != 'resolved':
 +        raise ValueError('unknown database-home resolution mode')
 +    return path.resolve().parent
+diff --git a/gateway/run_runtime.py b/gateway/run_runtime.py
+index 7e715b55bc91d60f6c02f2b9d79f188a727cc6e6..8102704825ecf33823e5fb5c1f7be40258641a68 100644
+--- a/gateway/run_runtime.py
++++ b/gateway/run_runtime.py
+@@ -19,6 +19,8 @@ import sys
+ import threading
+ import uuid
+
++from gateway.homecompute_paths import database_home
++
+ logger = logging.getLogger(__name__)
+
+
+@@ -51,7 +53,7 @@ async def _build_profile_authority(runner, name, home, *, register):
+         from persistence_assembly import open_persistence, store_location
+         location = store_location(persistence.scope)
+         owner = (persistence.scope.profile_dir if location is None
+-                 else (await asyncio.to_thread(Path(location).resolve)).parent)
++                 else await asyncio.to_thread(database_home, Path(location)))
+         if owner != home:
+             raise RuntimeError(f'session authority database does not belong to the reserved profile {home}')
+         registry.add(home, None, name=name)
 diff --git a/gateway/run_runtime_init.py b/gateway/run_runtime_init.py
 index 1b0bc1b5c39810364da8b97496ed931b34048ad4..f61174f3dab0a4646885cbf1262ac4a11fcd99f1 100644
 --- a/gateway/run_runtime_init.py
