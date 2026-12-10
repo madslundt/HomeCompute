@@ -745,12 +745,15 @@ rehearsal before splitting the credential files. Use
 `hermes-owner-credential-cutover.py split --revision FULL_SHA --work PRIVATE_DIRECTORY`
 before the native recreate. The helper verifies the existing specialist keys
 against their private copies, saves the unchanged owner API key at the
-standard secret path, and outside the native data archive preserves the
-disposable package cache and exact credential preimages.
+standard secret path, and preserves the exact credential preimages and
+reproducible package artifacts outside the native data archive. These
+artifacts include the UV cache, the pinned Conduit test suite, and the two
+packaged runtime files flagged by the scan. The Bighelp notification identity
+stays in the protected secret store through the upgrade.
 
 Use the same helper with `rollback` if the original sandbox remains after a
 failed recreate. After the new owner sandbox reaches Ready, use `join` to
-restore the three existing credentials. Compare all profile session and
+restore the existing credentials and runtime files. Compare all profile session and
 message records, restart the native owner service, then verify the existing
 authenticated API and inference routes. Keep the pre-upgrade owner capsule
 private until the new release and backup are verified.

@@ -291,7 +291,10 @@ class HermesGuestRuntimeTest(unittest.TestCase):
         cutover = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cutover)
         cutover.SECRETS = self.root
-        source = {'.env': 'API_SERVER_PORT=8646\nAPI_SERVER_KEY=' + 'a' * 64 + '\n'}
+        source = {
+            '.env': 'API_SERVER_PORT=8646\nAPI_SERVER_KEY=' + 'a' * 64 + '\n',
+            cutover.MOBILE_KEY: '-----BEGIN PRIVATE KEY-----\n' + 'A' * 16 + '\n-----END PRIVATE KEY-----\n',
+        }
         for profile in ('home-planner', 'researcher'):
             key = 'sk-' + profile
             private = self.root / f'desktop-{profile}'
@@ -303,6 +306,7 @@ class HermesGuestRuntimeTest(unittest.TestCase):
             '.env': 'API_SERVER_PORT=8646\n',
             'profiles/home-planner/.env': '',
             'profiles/researcher/.env': '',
+            cutover.MOBILE_KEY: '',
         })
         self.assertEqual(payload['before'], source)
         source['profiles/researcher/.env'] += 'ADDITIONAL_SETTING=keep\n'

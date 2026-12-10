@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -11,23 +12,32 @@ import runpy
 import stat
 import subprocess
 import sys
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OWNER = "hermes-personal-v2"
 SECRETS = Path.home() / ".config/homecompute-hermes/secrets"
 PROFILES = ("home-planner", "researcher")
 API_KEY = "hermes-api-server-default"
-FILES = (".env", *(f"profiles/{profile}/.env" for profile in PROFILES))
+MOBILE_KEY = "plugin-data/loopdy/managed-notifications/host-key.pem"
+ARTIFACTS = {
+    ".local/share/homecompute/speech/webapp/assets/shiki-Ca0O1362.js": "webapp-highlighter",
+    ".local/share/omh/venv/lib/python3.14/site-packages/oh_my_hermes-4.0.6.dist-info/RECORD": "omh-record",
+}
+FILES = (".env", *(f"profiles/{profile}/.env" for profile in PROFILES), MOBILE_KEY)
 
 SANDBOX = r"""
-import json, os, stat, sys, tempfile
+import hashlib, json, os, stat, sys, tempfile
 from pathlib import Path
 from hermes_cli import __version__
 
 home = Path('/sandbox/.hermes')
-names = ('.env', 'profiles/home-planner/.env', 'profiles/researcher/.env')
+names = ('.env', 'profiles/home-planner/.env', 'profiles/researcher/.env',
+         'plugin-data/loopdy/managed-notifications/host-key.pem')
 cache = Path('/sandbox/.cache/uv')
-quarantine = Path('/tmp/homecompute-hermes-cutover-uv')
+tests = home / 'plugins/conduit_push/tests'
+artifacts = ((cache, Path('/tmp/homecompute-hermes-cutover-uv')),
+             (tests, Path('/tmp/homecompute-hermes-cutover-conduit-tests')))
 operation = sys.argv[1]
 payload = json.load(sys.stdin)
 expected = '1.0.0' if operation == 'join' else '0.23.0'
@@ -58,28 +68,48 @@ def replace(path, text, mode):
         finally:
             Path(pending.name).unlink(missing_ok=True)
 
-modes = (0o640, 0o600, 0o600)
+modes = (0o640, 0o600, 0o600, 0o600)
 actual = {name: read(name, mode) for name, mode in zip(names, modes)}
 if operation == 'read':
     print(json.dumps(actual))
     sys.exit(0)
 
 before, clean = payload['before'], payload['clean']
+artifacts += tuple((Path('/sandbox') / rel, Path('/tmp/homecompute-hermes-cutover-' + label))
+                   for rel, label in payload['artifact_names'].items())
+if operation == 'split' or operation == 'rollback':
+    for source, quarantine in artifacts:
+        rel = str(source.relative_to('/sandbox'))
+        if rel in payload['artifact_hashes']:
+            observed = quarantine if os.path.lexists(quarantine) else source
+            if (not observed.is_file() or observed.is_symlink() or
+                    hashlib.sha256(observed.read_bytes()).hexdigest() != payload['artifact_hashes'][rel]):
+                raise ValueError('runtime asset differs from the verified rollback archive')
 if operation == 'split':
     if actual != before:
         raise ValueError('owner environment changed since capture')
-    if (not cache.is_dir() or cache.is_symlink() or os.path.lexists(quarantine)
-            or cache.stat().st_uid != os.getuid() or cache.stat().st_dev != quarantine.parent.stat().st_dev):
-        raise ValueError('expected reviewed UV cache and an empty quarantine path')
-    os.rename(cache, quarantine)
+    fixture = tests / 'test_speech_server.py'
+    if (fixture.resolve() != fixture or not fixture.is_file()
+            or hashlib.sha256(fixture.read_bytes()).hexdigest() !=
+            'dcd26a04bfe54838e894ccd24d27310d47da5ef8db003715b50f98263c1d9471'):
+        raise ValueError('Conduit test fixture differs from the pinned upstream tree')
+    for source, quarantine in artifacts:
+        if (source.resolve() != source or not source.exists() or os.path.lexists(quarantine)
+                or source.stat().st_uid != os.getuid() or source.stat().st_dev != quarantine.parent.stat().st_dev):
+            raise ValueError('expected reviewed package artifacts and empty quarantine paths')
+    for source, quarantine in artifacts:
+        os.rename(source, quarantine)
     desired = clean
 elif operation == 'rollback':
     if any(actual[name] not in (before[name], clean[name]) for name in names):
         raise ValueError('owner environment changed during rollback')
-    if os.path.lexists(quarantine):
-        if quarantine.is_symlink() or not quarantine.is_dir() or os.path.lexists(cache):
-            raise ValueError('UV quarantine changed during rollback')
-        os.rename(quarantine, cache)
+    for source, quarantine in artifacts:
+        if os.path.lexists(quarantine) and (quarantine.is_symlink()
+                                             or os.path.lexists(source)):
+            raise ValueError('package quarantine changed during rollback')
+    for source, quarantine in artifacts:
+        if os.path.lexists(quarantine):
+            os.rename(quarantine, source)
     desired = before
 else:
     if any(actual[name] not in ('', before[name]) for name in names[1:]):
@@ -143,6 +173,10 @@ def credential_payload(env):
         if not re.fullmatch(r"sk-[A-Za-z0-9_-]+", key) or env[FILES[index]] != f"HOMECOMPUTE_HERMES_BOT_KEY={key}\n":
             raise ValueError("specialist credential differs from its provisioned copy")
         clean[FILES[index]] = ""
+    if not re.fullmatch(r"-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/=\n]{16,8192}-----END PRIVATE KEY-----\n",
+                        env[MOBILE_KEY]):
+        raise ValueError("reviewed Bighelp notification private key required")
+    clean[MOBILE_KEY] = ""
     return {"before": env, "clean": clean, "api_key": keys[0]}
 
 
@@ -161,6 +195,42 @@ def secure_directory(path):
         raise ValueError("mode-0700 operator directory required")
 
 
+def artifacts_from(archive):
+    with tarfile.open(archive, "r") as stream:
+        for path in ARTIFACTS:
+            member = stream.getmember("sandbox/" + path)
+            if not member.isfile() or not 1 <= member.size <= 32 * 1024**2 or (member.uid, member.gid) != (998, 999):
+                raise ValueError("unexpected runtime asset in rollback archive")
+            yield path, member, stream.extractfile(member).read()
+
+
+def restore_assets(identity, archive, expected):
+    verify = ("import hashlib,json,os,sys; from pathlib import Path; "
+              "p=Path(sys.argv[1]); assert p==p.resolve() and p.parent.is_dir(); "
+              "print(json.dumps(hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None))")
+    for path, member, contents in artifacts_from(archive):
+        digest = hashlib.sha256(contents).hexdigest()
+        if digest != expected[path]:
+            raise ValueError("rollback archive changed before runtime asset restoration")
+        command = ["docker", "exec", "--user", "998:999", identity, "/opt/hermes/.venv/bin/python", "-c",
+                   verify, "/sandbox/" + path]
+        current = json.loads(subprocess.check_output(command, timeout=30))
+        if current == digest:
+            continue
+        if current is not None:
+            raise ValueError("replacement runtime asset differs from the captured artifact")
+        entry = tarfile.TarInfo(path)
+        entry.uid, entry.gid = member.uid, member.gid
+        entry.mode, entry.mtime, entry.size = member.mode & 0o777, member.mtime, len(contents)
+        archive_bytes = io.BytesIO()
+        with tarfile.open(fileobj=archive_bytes, mode="w") as copied:
+            copied.addfile(entry, io.BytesIO(contents))
+        subprocess.run(["docker", "cp", "-a", "-", identity + ":/sandbox"], input=archive_bytes.getvalue(),
+                       capture_output=True, check=True, timeout=90)
+        if json.loads(subprocess.check_output(command, timeout=30)) != digest:
+            raise ValueError("restored runtime asset verification failed")
+
+
 def split(work, old):
     archive = protected(work / "rollback.tar", 0o600)
     with archive.open("rb") as stream:
@@ -171,15 +241,27 @@ def split(work, old):
     if (rehearsed["version"] != "1.0.0" or rehearsed["rollback_sha256"] != digest
             or set(rehearsed["profiles"]) != {"owner", *PROFILES}):
         raise ValueError("all owner profile ledgers must pass rehearsal")
-    private = work / "credentials.json"
+    private = work / "credentials-v1.json"
     payload = credential_payload(sandbox(old, "read"))
+    payload["artifact_names"] = ARTIFACTS
+    payload["artifact_hashes"] = {path: hashlib.sha256(contents).hexdigest()
+                                  for path, _, contents in artifacts_from(archive)}
     secure_directory(SECRETS)
     key_path = SECRETS / API_KEY
     if not os.path.lexists(key_path):
         new_file(key_path, payload["api_key"] + "\n")
     if protected(key_path, 0o600).read_text().strip() != payload["api_key"]:
         raise ValueError("external owner API credential conflicts with live configuration")
-    new_file(private, json.dumps(payload) + "\n")
+    mobile_path = SECRETS / "hermes-bighelp-notification-identity"
+    if not os.path.lexists(mobile_path):
+        new_file(mobile_path, payload["before"][MOBILE_KEY])
+    if protected(mobile_path, 0o600).read_text() != payload["before"][MOBILE_KEY]:
+        raise ValueError("external Bighelp private key conflicts with live configuration")
+    if os.path.lexists(private):
+        if json.loads(protected(private, 0o600).read_text()) != payload:
+            raise ValueError("previous cutover credential receipt differs from the owner")
+    else:
+        new_file(private, json.dumps(payload) + "\n")
     try:
         return sandbox(old, "split", payload)
     except BaseException:
@@ -206,11 +288,17 @@ def main():
     if args.operation == "split":
         print(json.dumps(split(args.work, current)))
         return
-    payload = json.loads(protected(args.work / "credentials.json", 0o600).read_text())
-    if credential_payload(payload["before"]) != payload:
+    payload = json.loads(protected(args.work / "credentials-v1.json", 0o600).read_text())
+    if payload["artifact_names"] != ARTIFACTS or set(payload["artifact_hashes"]) != set(ARTIFACTS):
+        raise ValueError("unexpected runtime asset receipt")
+    if credential_payload(payload["before"]) != {name: payload[name] for name in ("before", "clean", "api_key")}:
         raise ValueError("credential receipt differs from the external specialist stores")
     if protected(SECRETS / API_KEY, 0o600).read_text().strip() != payload["api_key"]:
         raise ValueError("owner API secret changed outside cutover")
+    if protected(SECRETS / "hermes-bighelp-notification-identity", 0o600).read_text() != payload["before"][MOBILE_KEY]:
+        raise ValueError("Bighelp notification identity changed outside cutover")
+    if args.operation == "join":
+        restore_assets(current, protected(args.work / "rollback.tar", 0o600), payload["artifact_hashes"])
     print(json.dumps(sandbox(current, args.operation, payload)))
 
 
