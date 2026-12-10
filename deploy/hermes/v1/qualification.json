@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "isolated guest integration checks passed; owner cutover blocked by the native credential scan",
+  "status": "owner running Hermes 1.0.0 after a verified native backup and restore; household MCP and speech reconnection pending",
   "upstream": {
     "version": "1.0.0",
     "tag": "v1.0.0",
@@ -74,5 +74,25 @@
     "verified_live_version": "0.23.0",
     "verified_live_phase": "Ready",
     "authenticated_inference": "passed automation-moe"
+  },
+  "owner_recovery": {
+    "completed_on": "2026-12-11",
+    "image_source_revision": "7219dcdf464dde581cd7187f995c5f0385d8db92",
+    "native_registration_revision": "a9e01562af5dfdda71f4a6cfa00976c133c343c6",
+    "guest_startup_revision": "cd8e16136de951dbf637e6ecee0cc9a43ed2cc30",
+    "version": "1.0.0",
+    "phase": "Ready",
+    "backup_scan": "passed with credentials held separately",
+    "native_restore": "complete; native and rollback archive digests verified",
+    "profile_ledgers": 3,
+    "session_id_and_message_content_match": true,
+    "original_credential_values_verified": true,
+    "authenticated_inference": "passed automation-moe",
+    "authenticated_owner_webapp": "passed after native restart",
+    "public_browsing": true,
+    "private_browsing_denied": true,
+    "native_service_stop_start": "passed with the source-owned startup retry",
+    "guest_vm_boot": "unverified after upgrade",
+    "homecompute_mcp_and_speech": "reconnection blocked by expired full off-host restore and network readiness records"
   }
 }
