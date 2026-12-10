@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "Linux image built; guest qualification pending",
+  "status": "guest qualification blocked by host disk capacity",
   "upstream": {
     "version": "1.0.0",
     "tag": "v1.0.0",
@@ -17,6 +17,7 @@
     "platform": "linux/amd64",
     "managed_cli_adapter": "passed",
     "managed_runtime_probe": "passed as sandbox user",
+    "full_gateway_managed_layout": "reached Ready in an isolated Linux container",
     "upstream_tests_passed": 222,
     "upstream_tests_skipped": 2,
     "pm_check": []
@@ -30,6 +31,10 @@
   "second_guest_attempt": {
     "sandbox": "hermes-v1-probe",
     "result": "SQLite epoch initialization treated the managed gateway lock as a competing profile lock"
+  },
+  "third_guest_attempt": {
+    "sandbox": "hermes-v1-test",
+    "result": "build stopped before sandbox creation after the host backing filesystem ran out of space"
   },
   "required_checks": [
     "managed CLI adapter",
