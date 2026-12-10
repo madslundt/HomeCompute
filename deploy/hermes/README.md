@@ -250,6 +250,10 @@ asserts Ready. Restart the gateway, then use native `openshell sandbox start`
 and verify Ready, same container, authenticated access and state continuity.
 Keep both database and application backups until verification. A changed
 identity, condition or version requires fresh diagnosis, not broader matching.
+For the 10 December owner capture incident, the same operator procedure accepts
+`--owner-paused-cutover-incident`. It admits the recorded ContainerPaused
+condition and exact retained Docker exit from the host restart. Use a native
+stop to quiesce the owner for a new cold capture.
 
 If startup reports unreadable `config.yaml` or `.env` paths, inspect their
 owners and modes in the private whole-sandbox archive. The 6 November UID
@@ -424,13 +428,10 @@ restore the prior `automation-moe`-only grant when reverting the model binding.
 
 ## Release and policy
 
-Hermes 1.0.0 has a separate [managed qualification candidate](v1/README.md).
-The production manifest selects the owner runtime described below.
-
 `config/hermes-release.json` pins NemoClaw 0.0.141, OpenShell 0.0.116, and
 NVIDIA's complete managed Hermes sandbox by digest. This integrates Hermes
-0.21.3 as its base. The selected [managed overlay](latest/README.md) upgrades
-Hermes itself to 0.23.0 while retaining the startup, credential and recovery contracts. Do not replace
+0.21.3 as its base. The selected [managed overlay](v1/README.md) upgrades
+Hermes itself to 1.0.0 while retaining the startup, credential and recovery contracts. Do not replace
 the managed image with the standalone upstream image: it omits these contracts.
 
 Use local `automation-moe` through the private compatibility bridge. Hermes
@@ -724,6 +725,35 @@ The temporary no-backup recreation option is not a routine household upgrade
 or recovery policy.
 
 ## Upgrade cutover and rollback
+
+For the in-place Hermes 1.0.0 upgrade of `hermes-personal-v2`, retain the
+previous release, running image and verified off-host backup before invoking
+`setup-hermes-guest.sh recreate --config "$config"` from the reviewed
+release. Preserve the native recreation archive and confirm that the owner
+state was retained, the sandbox reports Ready, and the active clients pass
+their authenticated checks before installing boot integration. Verify any
+previously disabled messaging listener remains disabled. If recreation
+refuses the backup or reports an uncertain result, inspect its journal before
+retrying. The previous recipe remains available in the prior release. Use the
+prior image and matching pre-upgrade state together if the new version has
+migrated the database.
+
+The owner recovery archive and the separately provisioned credentials stay
+in the guest operator's protected storage. Record the verified archive SHA-256
+and the three profile-ledger results from a network-disabled 1.0.0 restore
+rehearsal before splitting the credential files. Use
+`hermes-owner-credential-cutover.py split --revision FULL_SHA --work PRIVATE_DIRECTORY`
+before the native recreate. The helper verifies the existing specialist keys
+against their private copies, saves the unchanged owner API key at the
+standard secret path, and outside the native data archive preserves the
+disposable package cache and exact credential preimages.
+
+Use the same helper with `rollback` if the original sandbox remains after a
+failed recreate. After the new owner sandbox reaches Ready, use `join` to
+restore the three existing credentials. Compare all profile session and
+message records, restart the native owner service, then verify the existing
+authenticated API and inference routes. Keep the pre-upgrade owner capsule
+private until the new release and backup are verified.
 
 The source-owned `setup-hermes-owner-config.py` installs the canonical non-secret
 `config/hermes-agent.env.example` into the private new owner config, exclusively

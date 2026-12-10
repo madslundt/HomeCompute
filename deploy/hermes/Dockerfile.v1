@@ -1,4 +1,4 @@
-# Hermes 1.0 qualification image. The owner release selects its own recipe.
+# Hermes 1.0 managed image.
 # Retain the complete OpenShell/NemoClaw runtime, identities and supervisor.
 FROM ghcr.io/nvidia/nemoclaw/hermes-sandbox@sha256:f52d55af05b63302ca8ae54ca9141b80df433a72ce273ae4aeac08c5af2cb990
 USER root

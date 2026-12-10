@@ -117,7 +117,7 @@ class HermesGuestRuntimeTest(unittest.TestCase):
                     printf '{{"model":"automation-moe","provider":"custom"}}\\n'
                     ;;
                   hermes-personal-v2\\ exec\\ --\\ hermes\\ --version|hermes-personal-v2-verify\\ exec\\ --\\ hermes\\ --version)
-                    printf 'Hermes Agent v0.23.0\\n'
+                    printf 'Hermes Agent v1.0.0\\n'
                     ;;
                   hermes-personal-v2\\ connect\\ --probe-only|hermes-personal-v2-verify\\ connect\\ --probe-only)
                     printf 'Probe timing: result=ready\\n'
@@ -193,7 +193,8 @@ class HermesGuestRuntimeTest(unittest.TestCase):
     def test_release_tuple_is_exact(self) -> None:
         release = json.loads(MANIFEST.read_text(encoding="utf-8"))
         self.assertEqual(release["nemoclaw"]["commit"], "b7dcc9bb76197fb28ec673867c35974ac799eb15")
-        self.assertEqual(release["managed_components"]["hermes_version"], "0.23.0")
+        self.assertEqual(release["managed_components"]["hermes_version"], "1.0.0")
+        self.assertEqual(release["image_recipe"], "deploy/hermes/Dockerfile.v1")
         self.assertEqual(release["managed_components"]["openshell_version"], "0.0.116")
         self.assertEqual(release["policy"]["tier"], "restricted")
         self.assertTrue(release["policy"]["messaging"])
@@ -235,6 +236,7 @@ class HermesGuestRuntimeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         invocation = log.read_text(encoding="utf-8")
         self.assertIn("onboard --agent hermes --name hermes-personal-v2", invocation)
+        self.assertIn("deploy/hermes/Dockerfile.v1", invocation)
         self.assertNotIn(self.secret, invocation)
         self.assertNotIn("must-be-cleared", result.stdout + result.stderr + invocation)
 
@@ -280,6 +282,32 @@ class HermesGuestRuntimeTest(unittest.TestCase):
         result = self.run_cli('validate')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('selected household sandbox', result.stderr)
+
+    def test_owner_cutover_exports_only_the_separately_provisioned_credentials(self) -> None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'credential_cutover', ROOT / 'scripts/hermes-owner-credential-cutover.py',
+        )
+        cutover = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cutover)
+        cutover.SECRETS = self.root
+        source = {'.env': 'API_SERVER_PORT=8646\nAPI_SERVER_KEY=' + 'a' * 64 + '\n'}
+        for profile in ('home-planner', 'researcher'):
+            key = 'sk-' + profile
+            private = self.root / f'desktop-{profile}'
+            private.write_text(key + '\n')
+            private.chmod(0o600)
+            source[f'profiles/{profile}/.env'] = f'HOMECOMPUTE_HERMES_BOT_KEY={key}\n'
+        payload = cutover.credential_payload(source)
+        self.assertEqual(payload['clean'], {
+            '.env': 'API_SERVER_PORT=8646\n',
+            'profiles/home-planner/.env': '',
+            'profiles/researcher/.env': '',
+        })
+        self.assertEqual(payload['before'], source)
+        source['profiles/researcher/.env'] += 'ADDITIONAL_SETTING=keep\n'
+        with self.assertRaisesRegex(ValueError, 'differs from its provisioned copy'):
+            cutover.credential_payload(source)
 
     def test_candidate_credentials_are_not_attached_to_an_unreviewed_runtime(self) -> None:
         import importlib.util

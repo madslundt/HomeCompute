@@ -43,14 +43,15 @@ class NativeRecoveryTest(unittest.TestCase):
             return self.encode_varint(field << 3) + self.encode_varint(value)
         return self.encode_varint((field << 3) | 2) + self.encode_varint(len(value)) + value
 
-    def payload(self, phase=3, reason=b'MainProcessExited', container=None):
+    def payload(self, phase=3, reason=b'MainProcessExited',
+                message=b'Canonical main process exited', container=None):
         metadata = self.item(1, native.ID.encode()) + self.item(2, native.NAME.encode())
         condition = b''.join(self.item(n, value) for n, value in enumerate([
-            b'Ready', b'False', reason, b'Canonical main process exited'], 1))
+            b'Ready', b'False', reason, message], 1))
         runtime = b''.join([
             self.item(1, ('openshell-default--' + native.NAME + '-' + native.ID).encode()),
             self.item(2, container or native.CONTAINER.encode()), self.item(5, condition),
-            self.item(6, phase), self.item(7, 8), self.item(8, b'unchanged-generation')])
+            self.item(6, phase), self.item(7, native.POLICY_VERSION), self.item(8, b'unchanged-generation')])
         return self.item(1, metadata) + self.item(2, b'opaque-policy-and-credentials') + self.item(3, runtime)
 
     def test_changes_exactly_one_phase_byte_and_preserves_identity_policy_and_condition(self):
@@ -64,6 +65,15 @@ class NativeRecoveryTest(unittest.TestCase):
                     self.payload(container=b'foreign'), self.payload() + self.item(3, b'')]:
             with self.subTest(raw=raw[-20:]):
                 with self.assertRaises(ValueError): native.candidate(raw)
+
+    def test_owner_capture_pause_recovers_only_the_diagnosed_condition(self):
+        condition = {'reason': b'ContainerPaused', 'message': b'Container is paused'}
+        with patch.object(native, 'NAME', 'hermes-personal-v2'), patch.object(
+            native, 'PAUSED_CUTOVER_EXIT', 'diagnosed-exit-time',
+        ), patch.object(native, 'EXPECTED_CONDITION', tuple(condition.values())):
+            self.assertEqual(native.candidate(self.payload(**condition)), self.payload(phase=7, **condition))
+            with self.assertRaises(ValueError):
+                native.candidate(self.payload())
 
 
 class PolicyTest(unittest.TestCase):

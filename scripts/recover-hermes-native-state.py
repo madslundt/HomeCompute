@@ -24,15 +24,20 @@ POLICY_VERSION = 8
 TARGET_PHASE = 7
 EXPECTED_CONDITION = (b'MainProcessExited', b'Canonical main process exited')
 RUNNING_SINCE = None
+PAUSED_CUTOVER_EXIT = None
 
 
-def select_owner_sol_incident(running=False):
+def select_owner_sol_incident(running=False, paused_cutover=False):
     global ID, NAME, CONTAINER, IMAGE, POLICY_VERSION, RUNNING_SINCE, TARGET_PHASE, EXPECTED_CONDITION
+    global PAUSED_CUTOVER_EXIT
     ID = '54d6e531-e2a2-4c62-b266-e14b7250430e'
     NAME = 'hermes-personal-v2'
     CONTAINER = '7234f2cf2085fa2eb8c6aa80f7521fad6f5435491f7166d5f73859114b39819d'
     IMAGE = 'sha256:7bfb994f8c32a3722219ab7ab93c43d7d799a871c88c6c59b321f0c4acc22aa7'
     POLICY_VERSION = 6
+    if paused_cutover:
+        EXPECTED_CONDITION = (b'ContainerPaused', b'Container is paused')
+        PAUSED_CUTOVER_EXIT = '2026-12-10T22:43:32.47187374Z'
     if running:
         # A stale Docker exit event arrived immediately before the repaired
         # owner started. The processes are running, but Error blocks live
@@ -98,10 +103,11 @@ def candidate(data):
     phase = one(state, 6, 0)
     if phase[2] not in (3, TARGET_PHASE) or phase[4] - phase[3] != 1 or one(state, 7, 0)[2] != POLICY_VERSION:
         raise ValueError('not the diagnosed terminal Error/Stopped state')
-    if NAME == 'hermes-personal-v2' and RUNNING_SINCE is None and one(state, 9, 0)[2] != 1:
+    if (NAME == 'hermes-personal-v2' and RUNNING_SINCE is None and PAUSED_CUTOVER_EXIT is None
+            and one(state, 9, 0)[2] != 1):
         raise ValueError('unexpected owner Sol incident exit code')
     offset = runtime[3] + phase[3]
-    if RUNNING_SINCE is not None and any(field == 9 for field, *_ in state):
+    if (RUNNING_SINCE is not None or PAUSED_CUTOVER_EXIT is not None) and any(field == 9 for field, *_ in state):
         raise ValueError('unexpected new canonical process exit during recovery')
     after = data[:offset] + bytes([TARGET_PHASE]) + data[offset + 1:]
     assert len(after) == len(data)
@@ -126,6 +132,11 @@ def repair(backup, revision, apply=False):
         raise ValueError('stopped owner container required')
     if RUNNING_SINCE is not None and (not state['Running'] or state['StartedAt'] != RUNNING_SINCE):
         raise ValueError('the exact retained owner start must still be running')
+    if PAUSED_CUTOVER_EXIT is not None and (
+        state['Status'] != 'exited' or state['Paused'] or state['OOMKilled']
+        or state['ExitCode'] != 137 or state['FinishedAt'] != PAUSED_CUTOVER_EXIT
+    ):
+        raise ValueError('the exact retained owner shutdown after the capture pause is required')
     if any(p.is_symlink() for p in (backup, *backup.parents)) or backup.stat().st_mode & 0o077:
         raise ValueError('private whole-sandbox archive required')
     with tarfile.open(backup) as archive:
@@ -193,9 +204,11 @@ def main():
     incident = parser.add_mutually_exclusive_group()
     incident.add_argument('--owner-sol-startup-incident', action='store_true')
     incident.add_argument('--owner-sol-running-reconcile', action='store_true')
+    incident.add_argument('--owner-paused-cutover-incident', action='store_true')
     args = parser.parse_args()
-    if args.owner_sol_startup_incident or args.owner_sol_running_reconcile:
-        select_owner_sol_incident(running=args.owner_sol_running_reconcile)
+    if args.owner_sol_startup_incident or args.owner_sol_running_reconcile or args.owner_paused_cutover_incident:
+        select_owner_sol_incident(running=args.owner_sol_running_reconcile,
+                                  paused_cutover=args.owner_paused_cutover_incident)
     spec = importlib.util.spec_from_file_location('native_publication', ROOT / 'scripts/setup-hermes-mcp.py')
     publication = importlib.util.module_from_spec(spec); spec.loader.exec_module(publication)
     publication.published(args.revision)

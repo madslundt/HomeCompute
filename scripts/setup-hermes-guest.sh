@@ -16,7 +16,8 @@ source "$SCRIPT_DIR/lib/config.sh"
 readonly EXPECTED_NEMOCLAW_COMMIT=b7dcc9bb76197fb28ec673867c35974ac799eb15
 readonly EXPECTED_NEMOCLAW_VERSION=0.0.141
 readonly EXPECTED_INSTALLER_SHA256=bafd48cd005e11e064e0c4caa0968a4c781453ccebcf4593855f85d28afbdeb8
-readonly EXPECTED_HERMES_VERSION=0.23.0
+readonly EXPECTED_HERMES_VERSION=1.0.0
+readonly EXPECTED_IMAGE_RECIPE=deploy/hermes/Dockerfile.v1
 readonly EXPECTED_SANDBOX_NAME=hermes-personal-v2
 readonly EXPECTED_OPENSHELL_VERSION=0.0.116
 readonly V1_QUALIFICATION_SANDBOX=hermes-v1-test
@@ -85,6 +86,7 @@ validate_release_manifest() {
     --arg commit "$EXPECTED_NEMOCLAW_COMMIT" \
     --arg installer "$EXPECTED_INSTALLER_SHA256" \
     --arg hermes "$EXPECTED_HERMES_VERSION" \
+    --arg image_recipe "$EXPECTED_IMAGE_RECIPE" \
     --arg openshell "$EXPECTED_OPENSHELL_VERSION" \
     --arg sandbox "$EXPECTED_SANDBOX_NAME" \
     '.schema_version == 1 and
@@ -93,7 +95,7 @@ validate_release_manifest() {
      .managed_components.hermes_version == $hermes and
      .managed_components.openshell_version == $openshell and
      .household_sandbox == $sandbox and
-     .image_recipe == "deploy/hermes/Dockerfile.latest" and
+     .image_recipe == $image_recipe and
      .policy.tier == "restricted" and
      .policy.web_search == "none" and
      .policy.messaging == true and
@@ -296,7 +298,7 @@ read_api_key() {
 }
 
 onboard_canary() {
-  local image_recipe="$REPO_ROOT/deploy/hermes/Dockerfile.latest"
+  local image_recipe="$REPO_ROOT/$EXPECTED_IMAGE_RECIPE"
   [[ "${1:-}" != --latest-qualification ]] || die 'Latest Hermes is already selected; qualification must not reconfigure the owner instance'
   if [[ "${1:-}" == --v1-qualification ]]; then
     [[ "$HERMES_SANDBOX_NAME" != "$V1_QUALIFICATION_SANDBOX" ]] || die 'Qualification cannot reconfigure the selected owner instance'
@@ -339,6 +341,7 @@ onboard_canary() {
     -u SLACK_BOT_TOKEN \
     -u TELEGRAM_BOT_TOKEN \
     -u MATTERMOST_TOKEN \
+    -u NEMOCLAW_RECREATE_WITHOUT_BACKUP \
     -u TAVILY_API_KEY \
     -u WHATSAPP_ACCESS_TOKEN \
     COMPATIBLE_API_KEY="$api_key" \
