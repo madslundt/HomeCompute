@@ -30,7 +30,11 @@ The current source declares the maintained Mattermost 11.11.5 and Immich
 Valkey 9.2.1 images observed healthy on Home Core on 2026-11-28.
 On 2026-12-10, Home Core ran the maintained n8n 2.49.9 and Homepage 2.9.1
 images. The source selects those exact registry digests. Homepage's earlier
-2.9.0 maintenance guard remains part of its image history.
+2.9.0 maintenance guard remains part of its image history. On 2026-12-11,
+Homepage was healthy on 2.10.0 at
+`sha256:4bc3722255a9265326a963ec0897fd4281a3431f7506e0b4f72dd51187f2242f`.
+The source pin retains that image from completed maintenance record
+`46d5a1a5e8f04650b56d3cc7a14b2224`.
 
 `scripts/reconcile-release-overrides.py` is an operator-only lifecycle for
 Piper, n8n, Homepage, Mattermost, and Immich Valkey. It requires a clean, root-owned exact release on `origin/master`
