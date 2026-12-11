@@ -1,4 +1,4 @@
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS build
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS build
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -11,12 +11,12 @@ RUN git apply --check /tmp/tilbudstrolden-security.patch \
     && git apply /tmp/tilbudstrolden-security.patch
 RUN npm ci && npm run build && npm prune --omit=dev
 
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS gateway
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS gateway
 WORKDIR /gateway
 COPY tilbudstrolden-gateway/package.json tilbudstrolden-gateway/package-lock.json ./
 RUN npm ci --omit=dev
 
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 WORKDIR /app
 COPY --from=build --chown=1000:1000 /app/package.json ./package.json
 COPY --from=build --chown=1000:1000 /app/dist ./dist
