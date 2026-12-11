@@ -50,6 +50,11 @@ follow the [private household server runbook](PARTNER.md).
 For personal text-only Sol chats on the existing team server, follow the
 [Sol agent runbook](SOL.md).
 
+## Personal interest and learning routines
+
+Use the [OpenBot routine declarations](routines/README.md) to apply and verify
+the owner's interest watch and daily learning note in the signed-in client.
+
 ## Models and teams
 
 For the owner Hermes, Home Planner, Engineer and QA bindings, follow the

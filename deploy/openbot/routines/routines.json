@@ -1,0 +1,27 @@
+{
+  "timezone": "Europe/Copenhagen",
+  "routines": [
+    {
+      "name": "Personal and family interest watch",
+      "agent": "Home Planner",
+      "model": "Hermes / local-only / Extra high",
+      "frequency": "daily",
+      "time": "16:00",
+      "missed_run": "skip",
+      "account_limit": "skip",
+      "delivery": "agent chat",
+      "instruction": "interest-watch.txt"
+    },
+    {
+      "name": "Daily Learning",
+      "agent": "Researcher",
+      "model": "HomeCompute ChatGPT subscription / ChatGPT Sol (latest) / High",
+      "frequency": "daily",
+      "time": "08:35",
+      "missed_run": "skip",
+      "account_limit": "skip",
+      "delivery": "agent chat",
+      "instruction": "daily-learning.txt"
+    }
+  ]
+}
