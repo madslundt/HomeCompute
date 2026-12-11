@@ -28,6 +28,8 @@ DEPLOY = ROOT / "deploy/control-plane"
 LOCAL = "automation-qualification"
 SOL = "gpt-6.2-sol"
 LUNA = "gpt-6-luna"
+HETZNER_MODEL = "zai-org/GLM-5.3-Flash"
+HETZNER_ALIAS = "local-first-hetzner"
 SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
 AUTH_FIXTURE = """from fastapi import HTTPException
 from litellm.proxy._types import UserAPIKeyAuth
@@ -35,9 +37,10 @@ from litellm.proxy._types import UserAPIKeyAuth
 async def auth(request, api_key):
     scopes = {
         'sk-fixture-enrolled': ['agent-assistant', 'agent-fast', 'agent-coder', 'cloud-first'],
+        'sk-fixture-hetzner': ['local-first-hetzner'],
         'sk-fixture-private': ['local-only'],
         'sk-fixture-unscoped': [],
-        'sk-fixture-network': ['agent-assistant', 'local-only'],
+        'sk-fixture-network': ['agent-assistant', 'local-only', 'local-first-hetzner'],
     }
     if api_key not in scopes:
         raise HTTPException(401, 'Missing fixture key')
@@ -74,10 +77,18 @@ class Upstream(BaseHTTPRequestHandler):
         model = body["model"]
         state = self.server.state
         state["calls"].append(body)
+        if model == HETZNER_MODEL and self.headers.get("Authorization") != "Bearer synthetic-hetzner":
+            self.write_json(401, {"error": {"message": "Incorrect fixture credential"}})
+            return
         mode = state["modes"].get(model, 200)
         if mode == "slow":
             sleep(4)
-        if isinstance(mode, int) and mode != 200:
+        if mode == "context-limit":
+            self.write_json(400, {"error": {
+                "type": "invalid_request_error", "code": "context_length_exceeded",
+                "message": "This model's maximum context length is 32768 tokens.",
+            }})
+        elif isinstance(mode, int) and mode != 200:
             self.write_json(mode, {"error": {"type": "fixture", "message": "SENSITIVE-FIXTURE-ERROR"}})
         elif self.path.endswith("/responses"):
             self.respond(body, cut=mode == "cut")
@@ -179,9 +190,12 @@ class AgentRoutingTest(unittest.TestCase):
             model = params["model"]
             # Run the production ordering, callback, and timeouts against a
             # loopback fixture. The OAuth adapter is checked separately live.
-            params["api_base"] = "os.environ/FIXTURE_LOCAL" if model.startswith("openai/") else "os.environ/FIXTURE_CLOUD"
+            is_hetzner = params.get("api_key") == "os.environ/HETZNER_INFERENCE_TOKEN"
+            is_local = model.startswith("openai/") and not is_hetzner
+            params["api_base"] = "os.environ/FIXTURE_LOCAL" if is_local else "os.environ/FIXTURE_CLOUD"
             params["model"] = model.replace("chatgpt/", "openai/")
-            params["api_key"] = "fixture"
+            if not is_hetzner:
+                params["api_key"] = "fixture"
             if model.startswith("chatgpt/"):
                 params["allowed_openai_params"] = ["tool_choice", "reasoning_effort"]
             info = row.setdefault("model_info", {})
@@ -194,6 +208,7 @@ class AgentRoutingTest(unittest.TestCase):
         env = dict(
             os.environ, PYTHONPATH=str(DEPLOY), LITELLM_CONFIG=str(config_path),
             FIXTURE_LOCAL=local.endpoint, FIXTURE_CLOUD=cloud.endpoint,
+            HETZNER_INFERENCE_TOKEN="synthetic-hetzner",
             LITELLM_LOCAL_MODEL_COST_MAP="True",
         )
         with socket.socket() as server_address:
@@ -239,6 +254,11 @@ class AgentRoutingTest(unittest.TestCase):
             self.assertEqual(primary.headers["x-litellm-model-id"], "agent-assistant:flash-next")
             self.assertEqual(tried(), [LOCAL])
 
+            hetzner_primary = request(HETZNER_ALIAS, key="hetzner")
+            self.assertEqual(hetzner_primary.status_code, 200, hetzner_primary.text)
+            self.assertEqual(hetzner_primary.headers["x-litellm-model-id"], f"{HETZNER_ALIAS}:flash-next")
+            self.assertEqual(tried(), [LOCAL])
+
             legacy = request("automation-moe")
             self.assertEqual(legacy.status_code, 200)
             self.assertAlmostEqual(float(legacy.headers["x-litellm-response-cost"]), 0.00000077, places=12)
@@ -251,6 +271,22 @@ class AgentRoutingTest(unittest.TestCase):
             self.assertEqual(fallback.headers["x-litellm-attempted-retries"], "0")
             self.assertEqual(tried(), [LOCAL, LUNA])
             self.assertEqual(state["calls"][-1]["reasoning_effort"], "high")
+
+            hetzner_fallback = request(HETZNER_ALIAS, key="hetzner")
+            self.assertEqual(hetzner_fallback.status_code, 200, hetzner_fallback.text)
+            self.assertEqual(hetzner_fallback.headers["x-litellm-model-id"], f"{HETZNER_ALIAS}:hetzner:low")
+            self.assertEqual(hetzner_fallback.headers["x-litellm-attempted-fallbacks"], "1")
+            self.assertEqual(tried(), [LOCAL, HETZNER_MODEL])
+            self.assertEqual(state["calls"][-1]["reasoning_effort"], "low")
+
+            hetzner_response = request(HETZNER_ALIAS, api="responses", key="hetzner")
+            self.assertEqual(hetzner_response.status_code, 200, hetzner_response.text)
+            self.assertEqual(hetzner_response.headers["x-litellm-model-id"], f"{HETZNER_ALIAS}:hetzner:low")
+            self.assertEqual(state["calls"][-1]["reasoning"], {"effort": "low"})
+
+            for key in ("network", "unscoped", "private"):
+                self.assertEqual(request(HETZNER_ALIAS, key=key).status_code, 403)
+                self.assertFalse(tried())
 
             cooled = request()
             self.assertEqual(cooled.headers["x-litellm-model-id"], "agent-assistant:luna:high")
@@ -328,6 +364,12 @@ class AgentRoutingTest(unittest.TestCase):
             self.assertEqual(structured.status_code, 200, structured.text)
             self.assertEqual(json.loads(structured.json()["choices"][0]["message"]["content"]), {"ok": True})
             self.assertEqual(state["calls"][-1]["response_format"]["json_schema"]["schema"], SCHEMA)
+
+            state["modes"][LOCAL] = "context-limit"
+            context_fallback = request(HETZNER_ALIAS, key="hetzner")
+            self.assertEqual(context_fallback.status_code, 200, context_fallback.text)
+            self.assertEqual(context_fallback.headers["x-litellm-model-id"], f"{HETZNER_ALIAS}:hetzner:low")
+            self.assertEqual(tried(), [LOCAL, HETZNER_MODEL])
 
             local.close()
             state["modes"].clear()

@@ -20,8 +20,9 @@ read_secret() {
 COMPUTE_API_KEY="$(read_secret compute_api_key)"
 LITELLM_MASTER_KEY="$(read_secret litellm_master_key)"
 LITELLM_SALT_KEY="$(read_secret litellm_salt_key)"
+HETZNER_INFERENCE_TOKEN="$(read_secret hetzner_inference_token)"
 N8N_MCP_TOKEN="$(read_secret n8n_mcp_token)"
-export COMPUTE_API_KEY LITELLM_MASTER_KEY LITELLM_SALT_KEY N8N_MCP_TOKEN
+export COMPUTE_API_KEY LITELLM_MASTER_KEY LITELLM_SALT_KEY HETZNER_INFERENCE_TOKEN N8N_MCP_TOKEN
 postgres_password="$(read_secret postgres_app_password)"
 export DATABASE_URL="postgresql://litellm:${postgres_password}@postgres:5432/litellm"
 unset postgres_password

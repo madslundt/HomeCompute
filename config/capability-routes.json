@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "route_version": "2026-11-24-managed-agent-routing",
+  "route_version": "2026-12-11-hetzner-fallback",
   "timeout_profiles": {
     "automation": {
       "seconds": 600
@@ -214,6 +214,15 @@
         "stream_timeout": 25,
         "structured_output": true
       },
+      "hetzner": {
+        "model": "openai/zai-org/GLM-5.3-Flash",
+        "api_base": "https://inference.hetzner.com/v1",
+        "context_tokens": 1048576,
+        "efforts": ["low"],
+        "timeout": 90,
+        "stream_timeout": 30,
+        "structured_output": false
+      },
       "sol": {
         "alias": "chatgpt-sol-latest",
         "model": "chatgpt/gpt-6.2-sol",
@@ -355,6 +364,14 @@
           "sol:high"
         ]
       },
+      "local-first-hetzner": {
+        "privacy": "cloud_allowed",
+        "deadline": 160,
+        "chain": [
+          "flash-next",
+          "hetzner:low"
+        ]
+      },
       "cloud-first": {
         "privacy": "cloud_allowed",
         "deadline": 150,
@@ -391,6 +408,9 @@
       ],
       "private-inference": [
         "local-only"
+      ],
+      "hetzner-fallback": [
+        "local-first-hetzner"
       ],
       "routing-canary": [
         "local-first",

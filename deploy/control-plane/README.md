@@ -40,7 +40,8 @@ The renderer changes only the `model_list` block. Key scopes, authentication,
 privacy/logging, database configuration, retries, and transport remain explicit
 and reviewed. See the [managed routing runbook](agent-routing.md) for the new
 role aliases and opt-in key scopes. `automation-moe` remains a direct local
-text alias. The former
+text alias. Approved consumers can select [`local-first-hetzner`](agent-routing.md#hetzner-fallback)
+for gateway-managed failover from Spark to Hetzner. The former
 `automation`, `home`, `automation-moe-nvidia`, and `automation-qualification`
 aliases selected candidate or qualification listeners; they are omitted from the
 gateway model list. The artifact remains marked candidate because its full
@@ -460,12 +461,10 @@ for `automation-moe`, `home-fast`, Plapre, and Hviske. It forwards the
 the listener is not exposed on the LAN. The Qwen3.8-27B endpoint remains
 stopped.
 
-The inference catalog uses local backends plus the explicit Codex ChatGPT
-subscription routes described above. `auto` is initially another served name
-for the single resident workhorse, not a prompt classifier. The proxy holds no
-cloud API credential and does not perform paid API fallback. Codex keeps its
-ChatGPT OAuth session on the client; use a dedicated model-scoped key and make
-any private-data disclosure to the selected subscription model explicit.
+The release catalog includes local backends, explicit Codex ChatGPT subscription
+routes, and the scoped managed routes in the [routing runbook](agent-routing.md).
+The Hetzner Inference Token is delivered to LiteLLM through SOPS when the
+Hetzner fallback release is deployed.
 
 ### On-demand automation standby
 

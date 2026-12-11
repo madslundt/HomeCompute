@@ -75,6 +75,7 @@ shell_files=(
   "$REPO_ROOT/scripts/deploy-podwave.sh"
   "$REPO_ROOT/scripts/immich-db-backup.sh"
   "$REPO_ROOT/scripts/set-synology-immich-secret.sh"
+  "$REPO_ROOT/scripts/set-hetzner-inference-token.sh"
   "$REPO_ROOT/scripts/import-google-photos.sh"
   "$REPO_ROOT/scripts/restore-immich.sh"
   "$REPO_ROOT/scripts/deploy-home-spark.sh"
@@ -798,6 +799,7 @@ COMPUTE_API_KEY_FILE=$secret_file
 LITELLM_MASTER_KEY_FILE=$secret_file
 LITELLM_SALT_KEY_FILE=$secret_file
 N8N_MCP_TOKEN_FILE=$secret_file
+HETZNER_INFERENCE_TOKEN_FILE=$secret_file
 POSTGRES_ADMIN_PASSWORD_FILE=$secret_file
 POSTGRES_APP_PASSWORD_FILE=$secret_file
 EOF
@@ -819,6 +821,7 @@ jq -e '
   ([.services.caddy.ports[] | select(.host_ip == "127.0.0.2" and .published == "80" and .target == 8080)] | length == 1) and
   (all(.services.caddy.ports[]; .protocol == "tcp")) and
   (.services.litellm.ports == null) and
+  ([.services | to_entries[] | select(any(.value.secrets[]?; .source == "hetzner_inference_token")) | .key] == ["litellm"]) and
   (any(.services.litellm.volumes[]; .source == "/etc/homecompute/control-plane/home-core-root.crt" and .target == "/run/homecompute/home-core-root.crt" and .read_only == true)) and
   (.services.postgres.ports == null) and
   (.networks["mcp-web"].internal == true) and

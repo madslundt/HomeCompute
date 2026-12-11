@@ -25,6 +25,7 @@ deployment separately, including the primary and fallbacks that share an alias.
 | `agent-premium` | Astra High | Sol High | | 210 s |
 | `local-only` | Flash-Next | | | 90 s |
 | `local-first` | Flash-Next | Luna High | Sol High | 180 s |
+| `local-first-hetzner` | Flash-Next | Hetzner GLM 5.3 Flash | | 160 s |
 | `cloud-first` | Sol High | Luna High | | 150 s |
 
 The Flash-Next assignment uses the UltraFast runtime observed on Spark, the
@@ -66,12 +67,73 @@ its existing explicit lifecycle. Managed routing rejects external/global
 fallback configuration at startup. The gateway rejects request-level routing
 overrides and only dispatches deployments attached to the authenticated alias.
 
-The remaining aliases permit cloud on the **first** or a later attempt. Use
+Other managed aliases permit cloud on the **first** or a later attempt. Use
 them only for prompts, tool results, and working directories approved for
-OpenAI. Each cloud route requires an explicit named grant on a client key.
+the route's providers. Each cloud route requires an explicit named grant on a
+client key.
 The LAN inference key retains the legacy direct catalog and `local-only`.
 The gateway filters new cloud-enabled roles from the keyless listing. API and
 MCP grants remain independent.
+
+## Hetzner fallback
+
+`local-first-hetzner` gives Spark up to 60 seconds before LiteLLM can try
+`zai-org/GLM-5.3-Flash` at `https://inference.hetzner.com/v1`. The hosted
+deployment has a 1,048,576-token context window shared by the input and output.
+The hosted attempt has a 90-second timeout and uses low reasoning effort. The
+route has one fallback hop and zero same-deployment retries. Schema-constrained requests
+require Flash-Next until hosted structured output is qualified. Select this
+alias only for requests whose full messages and tool results are approved for
+Hetzner processing. See [Hetzner's API compatibility documentation](https://docs.hetzner.com/ai/inference-api/api-usage/compatibility/).
+
+Create a dedicated Inference Token in the Hetzner project and set the monthly
+consumption cap there. Hetzner Console is the billing source for this token.
+Enter it at the hidden prompt from a checkout with the operator's SOPS age identity.
+
+```bash
+bash scripts/set-hetzner-inference-token.sh
+```
+
+The command also rotates the token. Commit the encrypted SOPS update with the
+gateway change before deploying. NixOS manages the secret file and Compose
+mounts it into LiteLLM. After deployment, enroll an approved consumer using the
+`hetzner-fallback` profile below and set its model to `local-first-hetzner`.
+The consumer continues using the same gateway URL.
+
+Before provisioning a consumer, use a synthetic request from the LiteLLM
+container to verify that the token can call the exact model. This check uses
+the mounted token and prints only the returned model ID.
+
+```bash
+sudo docker exec -i homecompute-control-plane-litellm-1 python3 - <<'PY'
+import json
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+model = "zai-org/GLM-5.3-Flash"
+token = Path("/run/secrets/hetzner_inference_token").read_text().strip()
+request = Request(
+    "https://inference.hetzner.com/v1/chat/completions",
+    data=json.dumps({
+        "model": model, "messages": [{"role": "user", "content": "Reply with OK."}],
+        "max_tokens": 16, "reasoning_effort": "low",
+    }).encode(),
+    headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+)
+with urlopen(request, timeout=30) as response:
+    result = json.load(response)
+if not result["choices"][0]["message"].get("content"):
+    raise SystemExit("Hetzner returned no completion text")
+print(result["model"])
+PY
+```
+
+Verify the enrolled key sees the alias and receives
+`x-litellm-model-id: local-first-hetzner:flash-next` on a healthy local request.
+Use the isolated runtime test below for the failure path, where the expected
+ID is `local-first-hetzner:hetzner:low`. Check that the LAN and private keys
+cannot invoke it. Roll back with the prior Home Core release and revoke any
+new scoped keys that were enrolled.
 
 ## Enroll a consumer
 
@@ -124,7 +186,7 @@ database is disabled.
 3. Run the [runtime test](../../tests/litellm-agent-routing-runtime-test.py)
    against the pinned LiteLLM version. It exercises the real proxy and Router
    against synthetic loopback providers. For local development use an isolated
-   Python environment with `litellm[proxy]==1.109.3` and `openai==2.33.0` to
+   Python environment with `litellm[proxy]==1.110.4` and `openai==2.33.0` to
    match the installed pin.
 4. For a provider addition, first qualify its existing approved credential,
    model, protocol, supported efforts, context limit, client tools, and strict
@@ -133,9 +195,8 @@ database is disabled.
    type is required. Keep secrets external. Add a paid provider only after
    approving the rate card, rate limits, and an enforced spend cap.
 
-The observed gateway has one external failure domain. Sol, Luna, and Astra
-share ChatGPT OAuth. DeepSeek, hosted Qwen, and Anthropic had no enrolled
-gateway credential. The route ends when its selected cloud chain is exhausted.
+Sol, Luna, and Astra share ChatGPT OAuth. Hetzner uses a separate token and
+endpoint. The route ends when its selected cloud chain is exhausted.
 The virtual-key caps limit request and token volume. LiteLLM reports zero
 metered cost for subscription attempts and local inference. This tracks
 gateway API spend independently of subscription fees or usage allowances.

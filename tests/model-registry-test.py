@@ -66,6 +66,7 @@ class ModelRegistryTests(unittest.TestCase):
 
     def test_agent_route_validation_refuses_cloud_for_local_and_indirect_fallbacks(self) -> None:
         for alias, chain in (("local-only", ["flash-next", "sol:high"]),
+                             ("local-only", ["flash-next", "hetzner:low"]),
                              ("agent-coder", ["agent-coder"]),
                              ("agent-coder", ["sol:xhigh"]),
                              ("agent-coder", ["sol:high", "sol:low"])):
@@ -74,6 +75,24 @@ class ModelRegistryTests(unittest.TestCase):
                 routes["agent_routing"]["routes"][alias]["chain"] = chain
                 with self.assertRaises(REGISTRY.RegistryError):
                     REGISTRY.validate(CATALOG, routes)
+
+    def test_hetzner_token_is_tied_to_its_only_scoped_fallback_route(self) -> None:
+        rendered = REGISTRY.render_model_list(CATALOG, ROUTES)
+        blocks = rendered.split("  - model_name: ")[1:]
+        primary, fallback = [block for block in blocks if block.startswith('"local-first-hetzner"\n')]
+        self.assertIn('homecompute_provider: "flash-next"', primary)
+        self.assertIn("order: 1", primary)
+        self.assertIn("order: 2", fallback)
+        self.assertIn('model: "openai/zai-org/GLM-5.3-Flash"', fallback)
+        self.assertIn("max_input_tokens: 1048576", fallback)
+        self.assertIn("api_key: os.environ/HETZNER_INFERENCE_TOKEN", fallback)
+        self.assertEqual(rendered.count("HETZNER_INFERENCE_TOKEN"), 1)
+        self.assertEqual(ROUTES["agent_routing"]["consumer_profiles"]["hetzner-fallback"], ["local-first-hetzner"])
+
+        routes = copy.deepcopy(ROUTES)
+        routes["agent_routing"]["providers"]["hetzner"]["api_base"] = "https://example.invalid/v1"
+        with self.assertRaisesRegex(REGISTRY.RegistryError, "official inference endpoint"):
+            REGISTRY.validate(CATALOG, routes)
 
     def test_video_is_pinned_on_demand_and_renders_the_native_video_api(self) -> None:
         item = CATALOG["video_deployments"]["ltx25-spark"]

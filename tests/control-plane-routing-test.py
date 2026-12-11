@@ -550,6 +550,7 @@ class LocalOnlyControlPlaneTests(unittest.TestCase):
                 "agent-assistant", "agent-coder", "agent-planner", "agent-reviewer",
                 "agent-researcher", "agent-designer", "agent-reasoner", "agent-automation",
                 "agent-fast", "agent-premium", "local-only", "local-first", "cloud-first",
+                "local-first-hetzner",
             },
             names,
         )

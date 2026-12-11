@@ -116,6 +116,7 @@ services:
       - compute_api_key
       - litellm_master_key
       - litellm_salt_key
+      - hetzner_inference_token
       - postgres_app_password
       - n8n_mcp_token
     extra_hosts:
@@ -534,6 +535,8 @@ secrets:
     file: ${LITELLM_MASTER_KEY_FILE:?Set LITELLM_MASTER_KEY_FILE}
   litellm_salt_key:
     file: ${LITELLM_SALT_KEY_FILE:?Set LITELLM_SALT_KEY_FILE}
+  hetzner_inference_token:
+    file: ${HETZNER_INFERENCE_TOKEN_FILE:?Set HETZNER_INFERENCE_TOKEN_FILE}
   postgres_admin_password:
     file: ${POSTGRES_ADMIN_PASSWORD_FILE:?Set POSTGRES_ADMIN_PASSWORD_FILE}
   postgres_app_password:

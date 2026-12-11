@@ -25,6 +25,7 @@ REVISION = re.compile(r"^(?:[0-9a-f]{40}|sha256:[0-9a-f]{64})$")
 SEMANTIC_ALIAS = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 LIFECYCLES = {"resident", "hot-standby", "cold-standby", "operator-on-demand", "disabled"}
 AVAILABILITY = {"active", "intentionally-stopped", "candidate", "unavailable"}
+HETZNER_INFERENCE_URL = "https://inference.hetzner.com/v1"
 MEDIA_SPEC = importlib.util.spec_from_file_location("model_registry_media", ROOT / "scripts/model_registry_media.py")
 assert MEDIA_SPEC and MEDIA_SPEC.loader
 MEDIA = importlib.util.module_from_spec(MEDIA_SPEC)
@@ -270,6 +271,22 @@ def validate_agent_routing(catalog: dict[str, Any], routes_doc: dict[str, Any]) 
                 raise RegistryError(f"{name} must reference an available deployment")
             if set(provider) != {"deployment", "timeout", "stream_timeout", "structured_output"}:
                 raise RegistryError(f"unexpected settings for local provider {name}")
+            continue
+        if "api_base" in provider:
+            if name != "hetzner" or provider["api_base"] != HETZNER_INFERENCE_URL:
+                raise RegistryError("Hetzner credentials require the official inference endpoint")
+            model = string(provider.get("model"), f"{name}.model")
+            if not re.fullmatch(r"openai/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", model):
+                raise RegistryError(f"{name} must use a case-sensitive OpenAI-compatible model ID")
+            if not set(string_list(provider.get("efforts"), f"{name}.efforts")) <= {"low", "high", "max"}:
+                raise RegistryError(f"{name} has unsupported reasoning effort")
+            context = provider.get("context_tokens")
+            if type(context) is not int or context < 1:
+                raise RegistryError(f"{name} must declare a positive context window")
+            if set(provider) != {
+                "model", "api_base", "context_tokens", "efforts", "timeout", "stream_timeout", "structured_output",
+            }:
+                raise RegistryError(f"unexpected settings for inference provider {name}")
             continue
         alias = string(provider.get("alias"), f"{name}.alias")
         if not SEMANTIC_ALIAS.fullmatch(alias) or alias in reserved:
@@ -529,6 +546,12 @@ def render_agent_models(catalog: dict[str, Any], policy: dict[str, Any]) -> list
                     f"      api_base: {_yaml_quote('os.environ/' + deployment['endpoint_env'])}",
                     "      api_key: os.environ/COMPUTE_API_KEY",
                 ])
+            elif "api_base" in provider:
+                lines.extend([
+                    f"      api_base: {_yaml_quote(provider['api_base'])}",
+                    "      api_key: os.environ/HETZNER_INFERENCE_TOKEN",
+                    '      allowed_openai_params: ["reasoning_effort", "tool_choice"]',
+                ])
             lines.extend([
                 "    model_info:",
                 f"      id: {_yaml_quote(alias + ':' + target)}",
@@ -541,11 +564,16 @@ def render_agent_models(catalog: dict[str, Any], policy: dict[str, Any]) -> list
                 f"      homecompute_structured_output: {str(provider['structured_output']).lower()}",
                 "      allowed_fails: 0",
                 f"      cooldown_time: {policy['cooldown_seconds']}",
-                "      input_cost_per_token: 0",
-                "      output_cost_per_token: 0",
-                "      cache_read_input_token_cost: 0",
-                "      cache_creation_input_token_cost: 0",
             ])
+            if "context_tokens" in provider:
+                lines.append(f"      max_input_tokens: {provider['context_tokens']}")
+            else:
+                lines.extend([
+                    "      input_cost_per_token: 0",
+                    "      output_cost_per_token: 0",
+                    "      cache_read_input_token_cost: 0",
+                    "      cache_creation_input_token_cost: 0",
+                ])
     return lines
 
 

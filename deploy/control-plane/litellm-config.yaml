@@ -764,6 +764,54 @@ model_list:
       output_cost_per_token: 0
       cache_read_input_token_cost: 0
       cache_creation_input_token_cost: 0
+  - model_name: "local-first-hetzner"
+    litellm_params:
+      model: "openai/automation-qualification"
+      order: 1
+      num_retries: 0
+      max_retries: 0
+      timeout: 60
+      stream_timeout: 25
+      api_base: "os.environ/COMPUTE_AUTOMATION_CANDIDATE_BASE_URL"
+      api_key: os.environ/COMPUTE_API_KEY
+    model_info:
+      id: "local-first-hetzner:flash-next"
+      homecompute_alias: "local-first-hetzner"
+      homecompute_privacy: cloud_allowed
+      homecompute_deadline: 160
+      homecompute_max_fallbacks: 1
+      homecompute_effort: ""
+      homecompute_provider: "flash-next"
+      homecompute_structured_output: true
+      allowed_fails: 0
+      cooldown_time: 60
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+      cache_read_input_token_cost: 0
+      cache_creation_input_token_cost: 0
+  - model_name: "local-first-hetzner"
+    litellm_params:
+      model: "openai/zai-org/GLM-5.3-Flash"
+      order: 2
+      num_retries: 0
+      max_retries: 0
+      timeout: 90
+      stream_timeout: 30
+      api_base: "https://inference.hetzner.com/v1"
+      api_key: os.environ/HETZNER_INFERENCE_TOKEN
+      allowed_openai_params: ["reasoning_effort", "tool_choice"]
+    model_info:
+      id: "local-first-hetzner:hetzner:low"
+      homecompute_alias: "local-first-hetzner"
+      homecompute_privacy: cloud_allowed
+      homecompute_deadline: 160
+      homecompute_max_fallbacks: 1
+      homecompute_effort: "low"
+      homecompute_provider: "hetzner"
+      homecompute_structured_output: false
+      allowed_fails: 0
+      cooldown_time: 60
+      max_input_tokens: 1048576
   - model_name: "cloud-first"
     litellm_params:
       model: "chatgpt/gpt-6.2-sol"
