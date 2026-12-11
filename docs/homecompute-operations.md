@@ -411,7 +411,8 @@ Home Core uses the existing `restic-homecompute-selected` repository on the
 dedicated share. The daily job captures the Immich media library and consistent
 PostgreSQL dump, plus a SQLite-consistent export of the Hermes owner sandbox.
 The export excludes runtime credentials, generated configuration, installed
-plugin code and private maintenance preimages. The Immich recycle bin is
+plugin code and private maintenance preimages, including timestamped
+`state.db.retired-wal-*` directories left by SQLite recovery. The Immich recycle bin is
 excluded, and retention applies only to snapshots with the selected-state tag.
 Weekly verification checks the same repository.
 

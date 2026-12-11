@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import stat
@@ -21,6 +22,7 @@ import tempfile
 SOURCE = Path(os.environ.get("HERMES_NATIVE_HOME", "/sandbox/.hermes"))
 OUTPUT = Path(os.environ.get("HERMES_SNAPSHOT_OUTPUT", "/tmp/homecompute-hermes-native-home.tar.gz"))
 MAX_BYTES = 20 * 1024**3
+RETIRED_WAL_PREIMAGE = re.compile(r"state\.db\.retired-wal-[0-9]{8}-[0-9]{6}-[0-9]{3}")
 EXCLUDED_NAMES = {"auth.json", "config.yaml", "install_id", ".config-hash"}
 EXCLUDED_DIRS = {
     "backups", "cache", "desktop-plugins", "installs", "lazy-packages", "logs",
@@ -39,6 +41,7 @@ def excluded(relative: Path) -> bool:
                     or "_cache" in lowered or lowered in {"ticker_heartbeat", "ticker_last_success"})
     return (sqlite_sidecar or runtime_file or any(part in EXCLUDED_DIRS for part in relative.parts)
             or any(part.startswith(".homecompute-") for part in relative.parts)
+            or any(RETIRED_WAL_PREIMAGE.fullmatch(part) for part in relative.parts)
             or name in EXCLUDED_NAMES)
 
 
@@ -127,7 +130,8 @@ def snapshot() -> Path:
             "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
             "database_consistency": "SQLite online backup API",
             "excluded": ["dotenv and auth files", "generated config.yaml and backups", "logs", "caches",
-                         "runtime packages and installs", "locks, process IDs and SQLite sidecars"],
+                         "runtime packages and installs", "locks, process IDs and SQLite sidecars",
+                         "private maintenance preimages"],
             "container_images_included": False,
         }
         (Path(temporary) / "manifest.json").write_text(json.dumps(manifest, sort_keys=True) + "\n")

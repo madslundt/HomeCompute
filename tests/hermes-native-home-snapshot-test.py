@@ -81,6 +81,11 @@ class HermesNativeHomeSnapshotTest(unittest.TestCase):
         (runtime / "control").mkdir()
         (runtime / "control" / "gateway.sock").touch()
         (runtime / "gateway.loop-tick.123.sock").touch()
+        for parent in (runtime, profile):
+            retired = parent / "state.db.retired-wal-20261210-231228-230"
+            retired.mkdir()
+            (retired / "state.db").write_bytes(b"synthetic malformed SQLite preimage")
+        (profile / "state.db.retired-wal-notes").write_text("synthetic user note")
         (self.source / "state.db-wal").write_text("synthetic stale WAL sidecar\n")
         (self.source / ".homecompute-owner-sol-before.json").write_text("synthetic incident preimage")
         preimages = self.source / ".homecompute-mobile-plugin"
@@ -98,6 +103,8 @@ class HermesNativeHomeSnapshotTest(unittest.TestCase):
             self.assertIn("native-home/.hermes/cron/jobs.json", names)
             self.assertIn("native-home/.hermes/bot_relay/roster.json", names)
             self.assertIn("native-home/.hermes/profiles/test/SOUL.md", names)
+            self.assertIn("native-home/.hermes/profiles/test/state.db.retired-wal-notes", names)
+            self.assertFalse(any("/state.db.retired-wal-20261210-231228-230" in name for name in names))
             self.assertIn("native-home/.hermes/state.db", names)
             self.assertIn("native-home/.hermes/runtime/state.db", names)
             self.assertIn("native-home/.hermes/gateway_state.json", names)
