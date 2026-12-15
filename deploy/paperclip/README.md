@@ -14,7 +14,7 @@ signing secrets. Local inference is enabled separately.
 ## Release and verification
 
 Use the normal [home-core release procedure](../../docs/homecompute-operations.md).
-The upstream Paperclip 2026.1117.0 image is pinned by digest. It runs as UID
+The upstream Paperclip 2026.1214.0 image is pinned by digest. It runs as UID
 1000 on a dedicated internal Docker bridge shared with Caddy. Paperclip
 publishes no host port and has no external network access. Caddy serves TLS
 and admits the approved LAN and tailnet ranges. SOPS provisions the instance's

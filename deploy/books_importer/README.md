@@ -24,7 +24,7 @@ to match the Compose environment. The image pin is also recorded in
 `config/books_importer.env.example` for future NixOS deployments. Only Shelfmark
 was restarted; the other books services were left running.
 
-For the Calibre-Web Automated v4.0.8 and Shelfmark v1.7.2 pins, back up the
+For the Calibre-Web Automated v4.0.8 and Shelfmark v1.8.0 pins, back up the
 Books Importer application state before applying the dedicated Compose project.
 Verify Calibre-Web starts successfully and repeat the authenticated Shelfmark
 search check.

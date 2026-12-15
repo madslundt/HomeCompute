@@ -80,12 +80,12 @@ printing the webhook ID. Register and review the exact plan before approving
 it. The scoped update recreates only n8n, so the two workflow MCP sidecars keep
 running.
 
-Before upgrading to n8n 2.49.8, test the migration on an isolated restore,
-review the SQLite migrations, and confirm that no
-workflows are executing before recreating n8n. The public-app migration is
-irreversible and converts public apps to project visibility. After migration,
-an image-only rollback cannot restore the previous schema. Verify readiness
-and authenticated MCP tool discovery without executing a workflow.
+Before upgrading from n8n 2.49.9 to 3.6.4, test the migration on an isolated
+restore, review the SQLite migrations, and drain running workflows before
+recreating n8n. Preserve a matching snapshot of the complete n8n state. The
+3.6.4 migration removes the app visibility column, so restore the snapshot
+with the previous image if rollback is required. Verify readiness and
+authenticated MCP tool discovery without executing a workflow.
 
 ## Rollback
 
