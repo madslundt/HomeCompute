@@ -31,7 +31,7 @@ LIBEXEC = Path('/usr/local/libexec/homecompute-mcp-maintenance')
 PYTHON = '/run/current-system/sw/bin/python3'
 NAME = 'homecompute-mcp-update'
 COMPONENTS = ('aula-mcp', 'tilbudstrolden-mcp')
-RECIPES = ('compose.yaml', 'production.yaml', 'aula.Dockerfile', 'aula-n8n.patch',
+RECIPES = ('compose.yaml', 'production.yaml', 'aula.Dockerfile', 'aula-n8n.patch', 'aula-attachment-extract.patch',
            'tilbudstrolden.Dockerfile', 'tilbudstrolden-security.patch',
            'tilbudstrolden-gateway/package.json', 'tilbudstrolden-gateway/package-lock.json')
 FILES = ('scripts/setup-mcp-maintenance.py', *(f'deploy/automation/{name}' for name in RECIPES))

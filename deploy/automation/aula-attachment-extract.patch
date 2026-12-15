@@ -1,6 +1,6 @@
 diff --git a/packages/mcp-server/src/attachment-text.test.ts b/packages/mcp-server/src/attachment-text.test.ts
 new file mode 100644
-index 0000000..0b8405e
+index 0000000000000000000000000000000000000000..7f541e7a1ea7f7177940f62ba4b4b57ae2bcb08c
 --- /dev/null
 +++ b/packages/mcp-server/src/attachment-text.test.ts
 @@ -0,0 +1,45 @@
@@ -45,16 +45,16 @@ index 0000000..0b8405e
 +    const path = join(files, filename);
 +    await writeFile(path, 'synthetic fixture');
 +    const result = await extractAttachmentText(path);
-+    expect(result.format).toBe(filename.split('.').at(-1));
++    expect(result.format).toBe(filename.split('.').at(-1) ?? '');
 +    expect(result.text).toBe(expected);
 +  }
 +});
 diff --git a/packages/mcp-server/src/attachment-text.ts b/packages/mcp-server/src/attachment-text.ts
 new file mode 100644
-index 0000000..a0a9164
+index 0000000000000000000000000000000000000000..00de0bb1812c969b2e214230e2d83aaeebcce938
 --- /dev/null
 +++ b/packages/mcp-server/src/attachment-text.ts
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,158 @@
 +import { execFile } from 'node:child_process';
 +import { promisify } from 'node:util';
 +import { inflateRawSync } from 'node:zlib';
@@ -150,17 +150,19 @@ index 0000000..a0a9164
 +  }
 +  if (['.xlsx', '.xlsm', '.xltx'].includes(extension)) {
 +    const shared = [...xml('xl/sharedStrings.xml').matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)]
-+      .map((match) => xmlText(match[1]));
++      .map((match) => xmlText(match[1] ?? ''));
 +    const files = [...entries.keys()].filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
 +      .sort((a, b) => Number(a.match(/sheet(\d+)/)?.[1]) - Number(b.match(/sheet(\d+)/)?.[1]));
 +    return cleanText(files.map((name) => {
 +      const sheet = xml(name);
 +      const rows = [...sheet.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map((row) => {
-+        const cells = [...row[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)].map((cell) => {
-+          const index = cell[2].match(/<v>(\d+)<\/v>/)?.[1];
-+          const inline = cell[2].match(/<is\b[^>]*>([\s\S]*?)<\/is>/)?.[1];
-+          const value = cell[2].match(/<v>([\s\S]*?)<\/v>/)?.[1];
-+          return cell[1].includes('t="s"') && index !== undefined ? shared[Number(index)] ?? ''
++        const cells = [...(row[1] ?? '').matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)].map((cell) => {
++          const attributes = cell[1] ?? '';
++          const body = cell[2] ?? '';
++          const index = body.match(/<v>(\d+)<\/v>/)?.[1];
++          const inline = body.match(/<is\b[^>]*>([\s\S]*?)<\/is>/)?.[1];
++          const value = body.match(/<v>([\s\S]*?)<\/v>/)?.[1];
++          return attributes.includes('t="s"') && index !== undefined ? shared[Number(index)] ?? ''
 +            : inline ? xmlText(inline) : value ? decodeXml(value) : '';
 +        });
 +        return cells.filter(Boolean).join('\t');
@@ -212,74 +214,50 @@ index 0000000..a0a9164
 +  return { text: cleanText(text), format: extension.slice(1) || 'unknown' };
 +}
 diff --git a/packages/mcp-server/src/discover.test.ts b/packages/mcp-server/src/discover.test.ts
-index e09e3cd..7d79406 100644
+index 4e83fb68b79c4f4363ed7624f92a00502b59b420..e12e80625ee84fe183d26d02416aecb5d0dd806f 100644
 --- a/packages/mcp-server/src/discover.test.ts
 +++ b/packages/mcp-server/src/discover.test.ts
-@@ -182,11 +182,14 @@ describe('buildDiscoverManifest', () => {
-       delete process.env.AULA_MCP_WRITE;
-       const off = await buildDiscoverManifest(fakeContext());
-       expect(off.capabilities.messages?.tools).not.toContain('aula_messages_mark_read');
+@@ -185,0 +186,2 @@ describe('buildDiscoverManifest', () => {
 +      expect(off.capabilities.messages?.tools).toContain('aula_messages_get_attachment');
 +      expect(off.capabilities.messages?.tools).toContain('aula_utils_extract_attachment_text');
-       expect(off.capabilities.messages?.notes).toContain('AULA_MCP_WRITE=1');
- 
-       process.env.AULA_MCP_WRITE = '1';
-       const on = await buildDiscoverManifest(fakeContext());
-       expect(on.capabilities.messages?.tools).toContain('aula_messages_mark_read');
+@@ -190,0 +193 @@ describe('buildDiscoverManifest', () => {
 +      expect(on.capabilities.messages?.tools).toContain('aula_messages_get_attachment');
-       // With writes on the note stops explaining the gate and starts warning
-       // about the one thing that cannot be undone.
-       expect(on.capabilities.messages?.notes).toContain('irreversible');
+@@ -218 +221 @@ describe('buildDiscoverManifest', () => {
+-    expect(m.usage.whichSource).toMatch(/skoleskema[^.]*aula\.calendar\.events/);
++    expect(m.usage.whichSource).toMatch(/skoleskema[^.]*aula_calendar_events/);
 diff --git a/packages/mcp-server/src/discover.ts b/packages/mcp-server/src/discover.ts
-index 1a550ea..9a83957 100644
+index 5c660cee230fe0811a407ccd3149bdcbdf16ce50..81ae953c88b4dd26a469cb7a924cd5002afc5508 100644
 --- a/packages/mcp-server/src/discover.ts
 +++ b/packages/mcp-server/src/discover.ts
-@@ -252,10 +252,10 @@ function buildCapabilities(
-       summary: writeEnabled
-         ? 'Aula messaging threads, and marking a thread read. Sensitive threads ' +
-           'require MitID step-up.'
--        : 'Aula messaging threads. Sensitive threads require MitID step-up.',
-+        : 'Aula messaging threads and attachment reading. Sensitive threads require MitID step-up.',
-       tools: writeEnabled
--        ? ['aula_messages_list_threads', 'aula_messages_get_thread', 'aula_messages_mark_read']
+@@ -267 +267 @@ function buildCapabilities(
+-        : 'Aula messaging threads. ' + SENSITIVE_NOTE,
++        : 'Aula messaging threads and attachment reading. ' + SENSITIVE_NOTE,
+@@ -271,0 +272,2 @@ function buildCapabilities(
++            'aula_messages_get_attachment',
++            'aula_utils_extract_attachment_text',
+@@ -275 +277 @@ function buildCapabilities(
 -        : ['aula_messages_list_threads', 'aula_messages_get_thread'],
-+        ? ['aula_messages_list_threads', 'aula_messages_get_thread', 'aula_messages_get_attachment', 'aula_utils_extract_attachment_text', 'aula_messages_mark_read']
 +        : ['aula_messages_list_threads', 'aula_messages_get_thread', 'aula_messages_get_attachment', 'aula_utils_extract_attachment_text'],
-       ...(writeEnabled
-         ? {
-             notes:
-@@ -275,8 +275,8 @@ function buildCapabilities(
-     posts: {
-       summary:
-         'Class-level news / posts feed (teacher updates), across school and club. ' +
+@@ -305,2 +307,2 @@ function buildCapabilities(
 -        'Attachments can be downloaded, and PDFs read as text.',
 -      tools: ['aula_posts_list', 'aula_posts_get_attachment', 'aula_utils_extract_pdf_text'],
 +        'Attachments can be downloaded and read as text or OCR (PDF, legacy/modern Office, OpenDocument, text, and common images).',
 +      tools: ['aula_posts_list', 'aula_posts_get_attachment', 'aula_utils_extract_attachment_text'],
-       notes:
-         'Omit profileIds on aula_posts_list — the default covers every institution ' +
-         'the family belongs to, and is the only way club posts appear.',
 diff --git a/packages/mcp-server/src/server.test.ts b/packages/mcp-server/src/server.test.ts
-index 4336d1b..49607f8 100644
+index 369e2a061f27e3ff0fab7f76376e5516449ca874..763bc6cbb0af8858674ce3988331b42ed858e3e5 100644
 --- a/packages/mcp-server/src/server.test.ts
 +++ b/packages/mcp-server/src/server.test.ts
-@@ -79,6 +79,12 @@ const THREADS: Record<number, Array<{ attachments?: FakeAttachment[] }>> = {
-   ],
- };
- 
+@@ -81,0 +82,6 @@ const THREADS: Record<number, Array<{ attachments?: FakeAttachment[] }>> = {
 +const POSTS = [
 +  { id: 314, attachments: [{ file: { name: 'Sommerfest program.pdf', url: 'https://cdn.test/post-attachment' } }] },
 +  { id: 42, attachments: [{ file: { name: 'Bålhytten på Ærø - lørdag.pdf', url: 'https://cdn.test/dansk' } }] },
 +  { id: 43, attachments: [{ file: { name: '../Bålhytten/ø\u0000.pdf', url: 'https://cdn.test/dansk' } }] },
 +];
 +
- interface FakeOptions {
-   /** Thread id to its messages, for aula_messages_get_attachment. */
-   threads?: Record<number, Array<{ attachments?: FakeAttachment[] }>>;
-@@ -134,6 +140,15 @@ function fakeContext(opts: FakeOptions = {}): AulaContext {
-     async getMessagesForThread(threadId: number) {
-       return { subject: 'Sommerfest', messages: opts.threads?.[threadId] ?? [] };
-     },
+@@ -136,0 +143,12 @@ function fakeContext(opts: FakeOptions = {}): AulaContext {
++    async getFamilyInstitutionProfileIds() {
++      return [9001, 1001];
++    },
 +    async getPosts() {
 +      return { posts: POSTS };
 +    },
@@ -289,100 +267,51 @@ index 4336d1b..49607f8 100644
 +        { institutionProfile: { id: 1001, role: 'child' } },
 +      ];
 +    },
-   };
-   return {
-     record: {
-@@ -326,6 +341,7 @@ describe('MCP server: tools/list', () => {
-     expect(names).toContain('aula_messages_list_threads');
-     expect(names).toContain('aula_messages_get_thread');
-     expect(names).toContain('aula_messages_get_attachment');
+@@ -328,0 +347 @@ describe('MCP server: tools/list', () => {
 +    expect(names).toContain('aula_utils_extract_attachment_text');
-     expect(names).toContain('aula_notifications_list');
-     expect(names).toContain('aula_posts_list');
-     expect(names).toContain('aula_posts_get_attachment');
-@@ -730,17 +746,14 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
-     expect(out.bytes).toBe(ATTACHMENT_MAX_BYTES);
-   });
- 
+@@ -734,2 +752,0 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
 -  // The posts tool differs only in how it arrives at a URL, so these two
 -  // assert the shared helper behaves identically from the other call site.
-   test('aula_posts_get_attachment writes with its own post- prefix', async () => {
-     stubFetch(() => new Response('%PDF-1.7 nyhed'));
-     const out = await harness.call(29, 'aula_posts_get_attachment', {
-       postId: 314,
+@@ -740,2 +757 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
 -      url: 'https://cdn.test/post-attachment',
 -      filename: 'Sommerfest program.pdf',
 +      attachmentIndex: 0,
-     });
-     expect(out.ok).toBe(true);
+@@ -744 +760 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
 -    expect(out.path).toBe(join(dir, 'post-314-Sommerfest program.pdf'));
 +    expect(out.path).toBe(join(dir, 'post-314-0-Sommerfest program.pdf'));
-     expect(out.bytes).toBe(14);
-     // The posts tool has no mediaType to pass, so the key stays off.
-     expect('mediaType' in out).toBe(false);
-@@ -754,11 +767,10 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
-     stubFetch(() => new Response('%PDF-1.7'));
-     const out = await harness.call(31, 'aula_posts_get_attachment', {
-       postId: 42,
+@@ -758,2 +774 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
 -      url: 'https://cdn.test/dansk',
 -      filename: 'Bålhytten på Ærø - lørdag.pdf',
 +      attachmentIndex: 0,
-     });
-     expect(out.ok).toBe(true);
+@@ -762 +777 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
 -    expect(out.path).toBe(join(dir, 'post-42-Bålhytten på Ærø - lørdag.pdf'));
 +    expect(out.path).toBe(join(dir, 'post-42-0-Bålhytten på Ærø - lørdag.pdf'));
-     expect(dirname(out.path as string)).toBe(dir);
-   });
- 
-@@ -766,11 +778,10 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
-     // Widening the class to \p{L} must not widen what escapes the directory.
-     stubFetch(() => new Response('x'));
-     const out = await harness.call(32, 'aula_posts_get_attachment', {
+@@ -770,3 +785,2 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
 -      postId: 42,
 -      url: 'https://cdn.test/dansk',
 -      filename: '../Bålhytten/ø\u0000.pdf',
 +      postId: 43,
 +      attachmentIndex: 0,
-     });
+@@ -774 +788 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
 -    expect(out.path).toBe(join(dir, 'post-42-.._Bålhytten_ø_.pdf'));
 +    expect(out.path).toBe(join(dir, 'post-43-0-.._Bålhytten_ø_.pdf'));
-     expect(dirname(out.path as string)).toBe(dir);
-   });
- 
-@@ -778,8 +789,7 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
-     stubFetch(() => new Response('gone', { status: 404 }));
-     const out = await harness.call(30, 'aula_posts_get_attachment', {
-       postId: 314,
+@@ -782,2 +796 @@ describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
 -      url: 'https://cdn.test/post-attachment',
 -      filename: 'Sommerfest program.pdf',
 +      attachmentIndex: 0,
-     });
-     expect(out.error).toBe('download_failed');
-     expect(out.httpStatus).toBe(404);
 diff --git a/packages/mcp-server/src/tools.ts b/packages/mcp-server/src/tools.ts
-index cc5f61b..bbb0239 100644
+index dd42dee4d6979ecb7784f9ef7e75105d77286a5b..b4bef79b35471d226c4c60b908f231b37c067156 100644
 --- a/packages/mcp-server/src/tools.ts
 +++ b/packages/mcp-server/src/tools.ts
-@@ -3,9 +3,9 @@
-  * Inputs are validated by Zod 4 schemas registered with McpServer.
-  */
- 
+@@ -6 +6 @@
 -import { mkdir, readFile, writeFile } from 'node:fs/promises';
 +import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
- import { tmpdir } from 'node:os';
+@@ -8 +8 @@ import { tmpdir } from 'node:os';
 -import { join } from 'node:path';
 +import { basename, join, resolve, sep } from 'node:path';
- import type { AulaPost } from '@aula-mcp/aula-client';
- import {
-   AulaStepUpRequiredError,
-@@ -20,9 +20,19 @@ import { z } from 'zod';
- import type { AulaContext } from './aula-context.ts';
- import { resolveCalendarRange } from './calendar-range.ts';
- import { buildDiscoverManifest } from './discover.ts';
+@@ -26,0 +27 @@ import { buildDiscoverManifest } from './discover.ts';
 +import { extractAttachmentText } from './attachment-text.ts';
- 
- const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
- 
+@@ -54,0 +56,9 @@ const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 +async function downloadedAttachmentPath(path: string): Promise<string> {
 +  const root = await realpath(process.env.AULA_MCP_ATTACHMENTS_DIR ?? join(tmpdir(), 'aula-attachments'));
 +  const actual = await realpath(resolve(path));
@@ -392,29 +321,26 @@ index cc5f61b..bbb0239 100644
 +  return actual;
 +}
 +
- /**
-  * Download a CloudFront presigned attachment to a local file and return a
-  * result payload. Shared by aula_messages_get_attachment and
-@@ -1065,25 +1075,33 @@ export function registerTools(server: McpServer, context: AulaContext): void {
-     {
-       title: 'Download a post attachment to local disk',
-       description:
+@@ -1582,4 +1591,0 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-  //
+-  // Same rationale as aula_messages_get_attachment above: keep the presigned
+-  // URL out of the model's emit path. Posts differ only in that the caller
+-  // already holds the URL, from the attachments array in aula_posts_list.
+@@ -1592,6 +1598,3 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        'Download an attachment from a news feed post and write it to a local ' +
--        'temporary file, returning the path. Pass `url` and `name` exactly as ' +
+-        'temporary file, returning the path. Only for attachments marked ' +
+-        '`downloadable: true`. Pass `url` and `name` exactly as ' +
 -        'they appear in the attachments array from `aula_posts_list` — the ' +
 -        'CloudFront signature is part of the URL, so altering a single ' +
 -        'character produces a MalformedSignature 403.',
 +        'Download an attachment from an Aula news feed post and write it to a ' +
 +        'local temporary file. The server resolves the post and signed URL from ' +
 +        'Aula itself; callers never provide an arbitrary URL.',
-       inputSchema: {
-         postId: z.number().int().describe('The post the attachment belongs to (names the file).'),
+@@ -1600,2 +1603 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        url: z.string().url().describe('The exact presigned URL from the posts feed.'),
 -        filename: z.string().describe("e.g. 'Kostplan_juni_2026.pdf'"),
 +        attachmentIndex: z.number().int().min(0),
-       },
-     },
-     async (args) => {
+@@ -1605,7 +1607,18 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -      return jsonContent(
 -        await downloadAttachmentToDisk({
 -          url: args.url,
@@ -424,7 +350,7 @@ index cc5f61b..bbb0239 100644
 -      );
 +      const client = await context.getClient();
 +      await context.getGuardianUserId();
-+      const profileIds = await resolveFamilyProfileIds(client);
++      const profileIds = await client.getFamilyInstitutionProfileIds();
 +      const result = await client.getPosts({ limit: 50, index: 0, institutionProfileIds: profileIds });
 +      const post = (result?.posts ?? []).find((item) => item.id === args.postId);
 +      const attachments = post?.attachments ?? [];
@@ -440,23 +366,11 @@ index cc5f61b..bbb0239 100644
 +        prefix: `post-${args.postId}-${args.attachmentIndex}`,
 +        ...(file.mediaType ? { mediaType: file.mediaType } : {}),
 +      }));
-     },
-   );
- 
-@@ -1117,7 +1135,8 @@ export function registerTools(server: McpServer, context: AulaContext): void {
-             destroy?(): Promise<void>;
-           };
-         };
+@@ -1645 +1658,2 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        parser = new PDFParse({ data: await readFile(args.path) });
 +        const path = await downloadedAttachmentPath(args.path);
 +        parser = new PDFParse({ data: await readFile(path) });
-         const result = await parser.getText();
-         return jsonContent({
-           ok: true,
-@@ -1137,4 +1156,43 @@ export function registerTools(server: McpServer, context: AulaContext): void {
-       }
-     },
-   );
+@@ -1664,0 +1679,39 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 +
 +  server.registerTool(
 +    'aula_utils_extract_attachment_text',
@@ -496,4 +410,3 @@ index cc5f61b..bbb0239 100644
 +      }
 +    },
 +  );
- }

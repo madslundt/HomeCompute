@@ -27,7 +27,7 @@ services:
       - "100.110.248.102:15678:5678"
 
   aula-mcp:
-    image: homecompute/aula-mcp:d9a27d84933446783c89446ba3e9d799fd47ea2c-n8n1-context-a488bbc
+    image: homecompute/aula-mcp:dbe2c5d336f85caa5c8135a64204c2ba9ee1bb4c-n8n1-attachments-css81
     pull_policy: never
     build:
       context: .
@@ -46,6 +46,7 @@ services:
       AULA_MCP_PORT: "7878"
       AULA_MCP_WRITE: "0"
       AULA_MCP_RAW: "0"
+      AULA_MCP_SENSITIVE: "0"
       AULA_MCP_LOG: "0"
       # n8n may leave a session behind after testing or interrupted executions.
       AULA_MCP_HTTP_MAX_SESSIONS: "32"

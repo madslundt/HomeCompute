@@ -61,7 +61,7 @@
           "source_lane": "registry"
         },
         "homecompute-automation-aula-mcp-1": {
-          "tracked_tag": "d9a27d84933446783c89446ba3e9d799fd47ea2c-n8n1-context-a488bbc",
+          "tracked_tag": "dbe2c5d336f85caa5c8135a64204c2ba9ee1bb4c-n8n1-attachments-css81",
           "source_lane": "source_pin"
         },
         "homecompute-immich-immich-server-1": {
@@ -73,7 +73,7 @@
           "source_lane": "registry"
         },
         "homecompute-open-webui-open-webui-1": {
-          "tracked_tag": "0.11",
+          "tracked_tag": "0.14",
           "source_lane": "registry"
         },
         "homecompute-homepage-homepage-1": {

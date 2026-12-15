@@ -189,6 +189,15 @@ must be configured separately after restore validation. The initial 2 CPU /
 
 ## Aula MCP
 
+The Aula image uses upstream v1.9.0. The local patches preserve the underscore
+tool names used by n8n, guardian presence reads, and bounded attachment
+extraction. The upstream profile-context implementation now covers the
+previously patched read paths. HomeCompute retains the upstream default
+of withholding marked sensitive content and keeps write and raw tools off.
+The maintenance bundle includes both patches used by the Dockerfile.
+The dependency lock includes the patched CSS selector parser because Cheerio
+still selects the affected major version.
+
 The production overlay builds [Casperjuel/aula-mcp](https://github.com/Casperjuel/aula-mcp)
 from reviewed upstream commit `d9a27d84933446783c89446ba3e9d799fd47ea2c` (1.6.2).
 The local Dockerfile builds frozen upstream dependencies using Node and runs

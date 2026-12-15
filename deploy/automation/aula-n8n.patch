@@ -1,54 +1,126 @@
+diff --git a/packages/aula-client/src/aula-client.test.ts b/packages/aula-client/src/aula-client.test.ts
+index d3beae1c26297a5b197b96cf58d3c570f37f366e..737b8685e95663890285f2c5a057ea20af4b80ae 100644
+--- a/packages/aula-client/src/aula-client.test.ts
++++ b/packages/aula-client/src/aula-client.test.ts
+@@ -498,0 +499,2 @@ describe('AulaClient presence templates', () => {
++      { status: 200, body: envelope({ profiles: [] }) }, // login cookies
++      { status: 200, body: envelope({}) }, // guardian profile context
+@@ -511 +513,8 @@ describe('AulaClient presence templates', () => {
+-    const url = http.requested[1]?.url ?? '';
++    expect(new URL(http.requested[1]!.url).searchParams.get('method')).toBe(
++      'profiles.getProfilesByLogin',
++    );
++    expect(new URL(http.requested[2]!.url).searchParams.get('method')).toBe(
++      'profiles.getProfileContext',
++    );
++    expect(new URL(http.requested[2]!.url).searchParams.get('portalrole')).toBe('guardian');
++    const url = http.requested[3]?.url ?? '';
+@@ -518,0 +528,21 @@ describe('AulaClient presence templates', () => {
++  test('getPresenceTemplates stops when guardian profile activation fails', async () => {
++    const http = new FakeHttp();
++    http.enqueue(
++      { status: 200, body: envelope({ profiles: [] }) }, // API version probe
++      { status: 200, body: envelope({ profiles: [] }) }, // login cookies
++      { status: 403, body: 'Profile activation rejected' },
++    );
++    const c = makeClient(http);
++    await expect(
++      c.getPresenceTemplates({
++        institutionProfileIds: [10],
++        fromDate: '2026-10-09',
++        toDate: '2027-01-17',
++      }),
++    ).rejects.toThrow('API returned status 403');
++    expect(http.requested.length).toBe(3);
++    expect(http.requested.some(request => request.url.includes('presence.getPresenceTemplates'))).toBe(
++      false,
++    );
++  });
++
+diff --git a/packages/aula-client/src/aula-client.ts b/packages/aula-client/src/aula-client.ts
+index 479d41ece1b6335c591215f746aec67304c0a2d6..c57118f06d98655ed0b99d3049e86e43b4ee4c1a 100644
+--- a/packages/aula-client/src/aula-client.ts
++++ b/packages/aula-client/src/aula-client.ts
+@@ -208,0 +209,5 @@ export class AulaClient {
++    // Presence reads need the guardian profile activated in this HTTP session.
++    // Establish the login cookies before selecting the profile; discovery may
++    // run these calls concurrently and its optional context call can fail.
++    await this.getProfilesByLogin();
++    await this.getProfileContext('guardian');
+diff --git a/packages/mcp-server/src/calendar-range.ts b/packages/mcp-server/src/calendar-range.ts
+index fa827af0ee191f1c48963c9112811b2572627284..8e0eaaa102c7a2926aacdfcaeb451db9e0def861 100644
+--- a/packages/mcp-server/src/calendar-range.ts
++++ b/packages/mcp-server/src/calendar-range.ts
+@@ -2 +2 @@
+- * Date-range helpers for `aula.calendar.events`.
++ * Date-range helpers for `aula_calendar_events`.
+diff --git a/packages/mcp-server/src/contacts-list.test.ts b/packages/mcp-server/src/contacts-list.test.ts
+index d249b0777bd800d81300bc597962b05175f8735c..a5151ccc986cab0694ce31f44c76ac608b52989f 100644
+--- a/packages/mcp-server/src/contacts-list.test.ts
++++ b/packages/mcp-server/src/contacts-list.test.ts
+@@ -2 +2 @@
+- * aula.contacts.list must show phone numbers, email and address only where
++ * aula_contacts_list must show phone numbers, email and address only where
+@@ -55 +55 @@ function register(rows: unknown) {
+-      if (name === 'aula.contacts.list') handler = fn;
++      if (name === 'aula_contacts_list') handler = fn;
+@@ -60 +60 @@ function register(rows: unknown) {
+-  if (!handler) throw new Error('aula.contacts.list was not registered');
++  if (!handler) throw new Error('aula_contacts_list was not registered');
+@@ -73 +73 @@ function register(rows: unknown) {
+-describe('aula.contacts.list', () => {
++describe('aula_contacts_list', () => {
 diff --git a/packages/mcp-server/src/discover.test.ts b/packages/mcp-server/src/discover.test.ts
-index c44a75c..e09e3cd 100644
+index 96630ea65a5cfd4374848e28bbe3c07af4d693be..4e83fb68b79c4f4363ed7624f92a00502b59b420 100644
 --- a/packages/mcp-server/src/discover.test.ts
 +++ b/packages/mcp-server/src/discover.test.ts
-@@ -106 +106 @@ describe('buildDiscoverManifest', () => {
+@@ -107 +107 @@ describe('buildDiscoverManifest', () => {
 -    expect(m.capabilities.ugeplan?.tools).toEqual(['aula.ugeplan.meebook']);
 +    expect(m.capabilities.ugeplan?.tools).toEqual(['aula_ugeplan_meebook']);
-@@ -115 +115 @@ describe('buildDiscoverManifest', () => {
+@@ -116 +116 @@ describe('buildDiscoverManifest', () => {
 -    expect(m.capabilities.ugeplan?.tools[0]).toBe('aula.ugeplan.easyiq_skoleportal');
 +    expect(m.capabilities.ugeplan?.tools[0]).toBe('aula_ugeplan_easyiq_skoleportal');
-@@ -124,2 +124,2 @@ describe('buildDiscoverManifest', () => {
+@@ -125,2 +125,2 @@ describe('buildDiscoverManifest', () => {
 -    expect(m.capabilities.ugeplan?.tools).toContain('aula.ugeplan.easyiq');
 -    expect(m.capabilities.ugeplan?.tools).toContain('aula.ugeplan.easyiq_skoleportal');
 +    expect(m.capabilities.ugeplan?.tools).toContain('aula_ugeplan_easyiq');
 +    expect(m.capabilities.ugeplan?.tools).toContain('aula_ugeplan_easyiq_skoleportal');
-@@ -127 +127 @@ describe('buildDiscoverManifest', () => {
+@@ -128 +128 @@ describe('buildDiscoverManifest', () => {
 -    expect(m.capabilities.lektier?.tools).toEqual(['aula.lektier.easyiq']);
 +    expect(m.capabilities.lektier?.tools).toEqual(['aula_lektier_easyiq']);
-@@ -156,2 +156,2 @@ describe('buildDiscoverManifest', () => {
+@@ -157,2 +157,2 @@ describe('buildDiscoverManifest', () => {
 -      'aula.presence.today',
 -      'aula.presence.templates',
 +      'aula_presence_today',
 +      'aula_presence_templates',
-@@ -168,2 +168,2 @@ describe('buildDiscoverManifest', () => {
+@@ -169,2 +169,2 @@ describe('buildDiscoverManifest', () => {
 -      expect(m.capabilities.presence?.tools).toContain('aula.presence.set_template');
 -      expect(m.capabilities.presence?.tools).toContain('aula.presence.report_sick');
 +      expect(m.capabilities.presence?.tools).toContain('aula_presence_set_template');
 +      expect(m.capabilities.presence?.tools).toContain('aula_presence_report_sick');
-@@ -184 +184 @@ describe('buildDiscoverManifest', () => {
+@@ -185 +185 @@ describe('buildDiscoverManifest', () => {
 -      expect(off.capabilities.messages?.tools).not.toContain('aula.messages.mark_read');
 +      expect(off.capabilities.messages?.tools).not.toContain('aula_messages_mark_read');
-@@ -189 +189 @@ describe('buildDiscoverManifest', () => {
+@@ -190 +190 @@ describe('buildDiscoverManifest', () => {
 -      expect(on.capabilities.messages?.tools).toContain('aula.messages.mark_read');
 +      expect(on.capabilities.messages?.tools).toContain('aula_messages_mark_read');
-@@ -211 +211 @@ describe('buildDiscoverManifest', () => {
+@@ -212 +212 @@ describe('buildDiscoverManifest', () => {
 -    expect(hint).toContain('aula.calendar.events profileIds');
 +    expect(hint).toContain('aula_calendar_events profileIds');
 diff --git a/packages/mcp-server/src/discover.ts b/packages/mcp-server/src/discover.ts
-index d12a213..1a550ea 100644
+index f426bf74f5109913765b54c38149008d6c085d69..5c660cee230fe0811a407ccd3149bdcbdf16ce50 100644
 --- a/packages/mcp-server/src/discover.ts
 +++ b/packages/mcp-server/src/discover.ts
 @@ -2 +2 @@
 - * The `aula.discover` tool — the central thing this MCP server exists for.
 + * The `aula_discover` tool — the central thing this MCP server exists for.
-@@ -61 +61 @@ export interface DiscoverManifest {
+@@ -62 +62 @@ export interface DiscoverManifest {
 -  /** True when AULA_MCP_RAW=1 — the aula.raw_request escape hatch is callable. */
 +  /** True when AULA_MCP_RAW=1 — the aula_raw_request escape hatch is callable. */
-@@ -63 +63 @@ export interface DiscoverManifest {
+@@ -64 +64 @@ export interface DiscoverManifest {
 -  /** True when AULA_MCP_WRITE=1 — write tools (aula.presence.set_template) are
 +  /** True when AULA_MCP_WRITE=1 — write tools (aula_presence_set_template) are
-@@ -85,4 +85,4 @@ const WIDGET_PROVIDER_MAP: Readonly<
+@@ -91,4 +91,4 @@ const WIDGET_PROVIDER_MAP: Readonly<
 -  '0001': { capability: 'ugeplan', provider: 'easyiq', tool: 'aula.ugeplan.easyiq' },
 -  '0004': { capability: 'ugeplan', provider: 'meebook', tool: 'aula.ugeplan.meebook' },
 -  '0029': { capability: 'ugebrev', provider: 'minuddannelse', tool: 'aula.ugebrev.minuddannelse' },
@@ -57,32 +129,35 @@ index d12a213..1a550ea 100644
 +  '0004': { capability: 'ugeplan', provider: 'meebook', tool: 'aula_ugeplan_meebook' },
 +  '0029': { capability: 'ugebrev', provider: 'minuddannelse', tool: 'aula_ugebrev_minuddannelse' },
 +  '0030': { capability: 'opgaver', provider: 'minuddannelse', tool: 'aula_opgaver_minuddannelse' },
-@@ -92 +92 @@ const WIDGET_PROVIDER_MAP: Readonly<
+@@ -98 +98 @@ const WIDGET_PROVIDER_MAP: Readonly<
 -    tool: 'aula.huskelisten.systematic',
 +    tool: 'aula_huskelisten_systematic',
-@@ -97 +97 @@ const WIDGET_PROVIDER_MAP: Readonly<
+@@ -103 +103 @@ const WIDGET_PROVIDER_MAP: Readonly<
 -    tool: 'aula.ugeplan.easyiq_skoleportal',
 +    tool: 'aula_ugeplan_easyiq_skoleportal',
-@@ -102 +102 @@ const WIDGET_PROVIDER_MAP: Readonly<
+@@ -108 +108 @@ const WIDGET_PROVIDER_MAP: Readonly<
 -    tool: 'aula.lektier.easyiq',
 +    tool: 'aula_lektier_easyiq',
-@@ -163 +163 @@ export async function buildDiscoverManifest(context: AulaContext): Promise<Disco
+@@ -170 +170 @@ export async function buildDiscoverManifest(context: AulaContext): Promise<Disco
 -        'Reuse this manifest for the rest of the session. Do not call aula.discover again unless a tool reports unknown children/widgets.',
 +        'Reuse this manifest for the rest of the session. Do not call aula_discover again unless a tool reports unknown children/widgets.',
-@@ -165 +165 @@ export async function buildDiscoverManifest(context: AulaContext): Promise<Disco
+@@ -172 +172 @@ export async function buildDiscoverManifest(context: AulaContext): Promise<Disco
 -        'Match kid names from the user prompt against children[].name (case-insensitive, partial). E.g. "luk" matches "Lukas". Use child.id for presence childIds and for aula.calendar.events profileIds. Use child.userId only for tools whose schema explicitly asks for a user/profile user ID.',
 +        'Match kid names from the user prompt against children[].name (case-insensitive, partial). E.g. "luk" matches "Lukas". Use child.id for presence childIds and for aula_calendar_events profileIds. Use child.userId only for tools whose schema explicitly asks for a user/profile user ID.',
-@@ -206,3 +206,3 @@ function buildCapabilities(
+@@ -174 +174 @@ export async function buildDiscoverManifest(context: AulaContext): Promise<Disco
+-        'Danish users mix these up: "skoleskema", "lektioner", "hvornår har de matematik" → aula.calendar.events (the timetable). "Ugeplan", "ugebrev", "hvad sker der i klassen denne uge" → the teacher-written text in ugeplan/ugebrev. If the wording could mean either (e.g. "ugeskema"), check both.',
++        'Danish users mix these up: "skoleskema", "lektioner", "hvornår har de matematik" → aula_calendar_events (the timetable). "Ugeplan", "ugebrev", "hvad sker der i klassen denne uge" → the teacher-written text in ugeplan/ugebrev. If the wording could mean either (e.g. "ugeskema"), check both.',
+@@ -219,3 +219,3 @@ function buildCapabilities(
 -    'aula.ugeplan.meebook',
 -    'aula.ugeplan.easyiq',
 -    'aula.ugeplan.easyiq_skoleportal',
 +    'aula_ugeplan_meebook',
 +    'aula_ugeplan_easyiq',
 +    'aula_ugeplan_easyiq_skoleportal',
-@@ -216 +216 @@ function buildCapabilities(
+@@ -229 +229 @@ function buildCapabilities(
 -      tools: ['aula.profiles.list'],
 +      tools: ['aula_profiles_list'],
-@@ -226,4 +226,4 @@ function buildCapabilities(
+@@ -239,4 +239,4 @@ function buildCapabilities(
 -            'aula.presence.today',
 -            'aula.presence.templates',
 -            'aula.presence.set_template',
@@ -91,54 +166,76 @@ index d12a213..1a550ea 100644
 +            'aula_presence_templates',
 +            'aula_presence_set_template',
 +            'aula_presence_report_sick',
-@@ -231 +231 @@ function buildCapabilities(
+@@ -244 +244 @@ function buildCapabilities(
 -        : ['aula.presence.today', 'aula.presence.templates'],
 +        : ['aula_presence_today', 'aula_presence_templates'],
-@@ -235 +235 @@ function buildCapabilities(
+@@ -248 +248 @@ function buildCapabilities(
 -              'aula.presence.report_sick notifies the institution and applies to today. ' +
 +              'aula_presence_report_sick notifies the institution and applies to today. ' +
-@@ -241,2 +241,2 @@ function buildCapabilities(
+@@ -254,2 +254,2 @@ function buildCapabilities(
 -              'aula.presence.set_template (writing komme/gå times) and ' +
 -              'aula.presence.report_sick (reporting a child sick) are available only ' +
 +              'aula_presence_set_template (writing komme/gå times) and ' +
 +              'aula_presence_report_sick (reporting a child sick) are available only ' +
-@@ -249 +249 @@ function buildCapabilities(
+@@ -262 +262 @@ function buildCapabilities(
 -      tools: ['aula.calendar.events'],
 +      tools: ['aula_calendar_events'],
-@@ -257,2 +257,2 @@ function buildCapabilities(
--        ? ['aula.messages.list_threads', 'aula.messages.get_thread', 'aula.messages.mark_read']
+@@ -270,4 +270,4 @@ function buildCapabilities(
+-            'aula.messages.list_threads',
+-            'aula.messages.get_thread',
+-            'aula.messages.mark_read',
+-            'aula.messages.reply',
++            'aula_messages_list_threads',
++            'aula_messages_get_thread',
++            'aula_messages_mark_read',
++            'aula_messages_reply',
+@@ -275 +275 @@ function buildCapabilities(
 -        : ['aula.messages.list_threads', 'aula.messages.get_thread'],
-+        ? ['aula_messages_list_threads', 'aula_messages_get_thread', 'aula_messages_mark_read']
 +        : ['aula_messages_list_threads', 'aula_messages_get_thread'],
-@@ -262 +262 @@ function buildCapabilities(
+@@ -279 +279 @@ function buildCapabilities(
 -              'aula.messages.mark_read is irreversible — Aula offers no way to set a ' +
 +              'aula_messages_mark_read is irreversible — Aula offers no way to set a ' +
-@@ -267 +267 @@ function buildCapabilities(
--              'aula.messages.mark_read (marking a thread read) is available only when ' +
-+              'aula_messages_mark_read (marking a thread read) is available only when ' +
-@@ -273 +273 @@ function buildCapabilities(
+@@ -281 +281 @@ function buildCapabilities(
+-              'aula.messages.reply sends a real message that cannot be recalled: call it ' +
++              'aula_messages_reply sends a real message that cannot be recalled: call it ' +
+@@ -287 +287 @@ function buildCapabilities(
+-              'aula.messages.mark_read (marking a thread read) and aula.messages.reply ' +
++              'aula_messages_mark_read (marking a thread read) and aula_messages_reply ' +
+@@ -294 +294 @@ function buildCapabilities(
 -      tools: ['aula.notifications.list'],
 +      tools: ['aula_notifications_list'],
-@@ -279 +279 @@ function buildCapabilities(
+@@ -300 +300 @@ function buildCapabilities(
+-      tools: ['aula.groups.list', 'aula.contacts.list'],
++      tools: ['aula_groups_list', 'aula_contacts_list'],
+@@ -306 +306 @@ function buildCapabilities(
 -      tools: ['aula.posts.list', 'aula.posts.get_attachment', 'aula.utils.extract_pdf_text'],
 +      tools: ['aula_posts_list', 'aula_posts_get_attachment', 'aula_utils_extract_pdf_text'],
-@@ -281 +281 @@ function buildCapabilities(
+@@ -308 +308 @@ function buildCapabilities(
 -        'Omit profileIds on aula.posts.list — the default covers every institution ' +
 +        'Omit profileIds on aula_posts_list — the default covers every institution ' +
-@@ -296 +296 @@ function buildCapabilities(
+@@ -323 +323 @@ function buildCapabilities(
 -      tools: ['aula.opgaver.minuddannelse'],
 +      tools: ['aula_opgaver_minuddannelse'],
-@@ -306 +306 @@ function buildCapabilities(
+@@ -333 +333 @@ function buildCapabilities(
 -      tools: ['aula.ugebrev.minuddannelse'],
 +      tools: ['aula_ugebrev_minuddannelse'],
-@@ -316 +316 @@ function buildCapabilities(
+@@ -343 +343 @@ function buildCapabilities(
 -      tools: ['aula.huskelisten.systematic'],
 +      tools: ['aula_huskelisten_systematic'],
-@@ -326 +326 @@ function buildCapabilities(
+@@ -353 +353 @@ function buildCapabilities(
 -      tools: ['aula.lektier.easyiq'],
 +      tools: ['aula_lektier_easyiq'],
+diff --git a/packages/mcp-server/src/server-stdio.ts b/packages/mcp-server/src/server-stdio.ts
+index 4d137aa5413ae95606c103d392835b4b56e3ff4a..115dc8f023400f9eaa11aa907362323f6bc59bb1 100644
+--- a/packages/mcp-server/src/server-stdio.ts
++++ b/packages/mcp-server/src/server-stdio.ts
+@@ -14,2 +14,2 @@
+- *   AULA_MCP_RAW=1   — enable the aula.raw_request escape hatch
+- *   AULA_MCP_WRITE=1 — enable write tools (aula.presence.set_template)
++ *   AULA_MCP_RAW=1   — enable the aula_raw_request escape hatch
++ *   AULA_MCP_WRITE=1 — enable write tools (aula_presence_set_template)
 diff --git a/packages/mcp-server/src/server.test.ts b/packages/mcp-server/src/server.test.ts
-index 62b7ec7..4336d1b 100644
+index 6634381c9a7de8ca6191e87cf52fc85d24372192..369e2a061f27e3ff0fab7f76376e5516449ca874 100644
 --- a/packages/mcp-server/src/server.test.ts
 +++ b/packages/mcp-server/src/server.test.ts
 @@ -83 +83 @@ interface FakeOptions {
@@ -217,473 +314,480 @@ index 62b7ec7..4336d1b 100644
 @@ -434 +434 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
 -    expect(names).toContain('aula.presence.set_template');
 +    expect(names).toContain('aula_presence_set_template');
-@@ -436,2 +436,2 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
+@@ -436,3 +436,3 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
 -    expect(names).toContain('aula.presence.report_sick');
 -    expect(names).toContain('aula.messages.mark_read');
+-    expect(names).toContain('aula.messages.reply');
 +    expect(names).toContain('aula_presence_report_sick');
 +    expect(names).toContain('aula_messages_mark_read');
-@@ -441 +441 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
++    expect(names).toContain('aula_messages_reply');
+@@ -442 +442 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
 -    const out = await writeHarness.call(11, 'aula.presence.set_template', {
 +    const out = await writeHarness.call(11, 'aula_presence_set_template', {
-@@ -469 +469 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
+@@ -470 +470 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
 -    const out = await writeHarness.call(12, 'aula.presence.set_template', {
 +    const out = await writeHarness.call(12, 'aula_presence_set_template', {
-@@ -491 +491 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
+@@ -492 +492 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
 -    const out = await writeHarness.call(13, 'aula.presence.set_template', {
 +    const out = await writeHarness.call(13, 'aula_presence_set_template', {
-@@ -509 +509 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
+@@ -510 +510 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
 -        name: 'aula.presence.set_template',
 +        name: 'aula_presence_set_template',
-@@ -523 +523 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
+@@ -524 +524 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
 -// aula.messages.get_attachment / aula.posts.get_attachment
 +// aula_messages_get_attachment / aula_posts_get_attachment
-@@ -535 +535 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
+@@ -536 +536 @@ describe('MCP server: tools/call(aula.presence.set_template)', () => {
 -describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 +describe('MCP server: tools/call(aula_messages_get_attachment)', () => {
-@@ -569 +569 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -570 +570 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(20, 'aula.messages.get_attachment', {
 +    const out = await harness.call(20, 'aula_messages_get_attachment', {
-@@ -588 +588 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -589 +589 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(21, 'aula.messages.get_attachment', {
 +    const out = await harness.call(21, 'aula_messages_get_attachment', {
-@@ -602 +602 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -603 +603 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(22, 'aula.messages.get_attachment', {
 +    const out = await harness.call(22, 'aula_messages_get_attachment', {
-@@ -615 +615 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -616 +616 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(25, 'aula.messages.get_attachment', {
 +    const out = await harness.call(25, 'aula_messages_get_attachment', {
-@@ -627 +627 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -628 +628 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(26, 'aula.messages.get_attachment', {
 +    const out = await harness.call(26, 'aula_messages_get_attachment', {
-@@ -639 +639 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -640 +640 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(23, 'aula.messages.get_attachment', {
 +    const out = await harness.call(23, 'aula_messages_get_attachment', {
-@@ -654 +654 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -655 +655 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(24, 'aula.messages.get_attachment', {
 +    const out = await harness.call(24, 'aula_messages_get_attachment', {
-@@ -670 +670 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -671 +671 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(25, 'aula.messages.get_attachment', {
 +    const out = await harness.call(25, 'aula_messages_get_attachment', {
-@@ -698 +698 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -699 +699 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(26, 'aula.messages.get_attachment', {
 +    const out = await harness.call(26, 'aula_messages_get_attachment', {
-@@ -713 +713 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -714 +714 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(27, 'aula.messages.get_attachment', {
 +    const out = await harness.call(27, 'aula_messages_get_attachment', {
-@@ -725 +725 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -726 +726 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(28, 'aula.messages.get_attachment', {
 +    const out = await harness.call(28, 'aula_messages_get_attachment', {
-@@ -735 +735 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -736 +736 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -  test('aula.posts.get_attachment writes with its own post- prefix', async () => {
 +  test('aula_posts_get_attachment writes with its own post- prefix', async () => {
-@@ -737 +737 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -738 +738 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(29, 'aula.posts.get_attachment', {
 +    const out = await harness.call(29, 'aula_posts_get_attachment', {
-@@ -755 +755 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -756 +756 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(31, 'aula.posts.get_attachment', {
 +    const out = await harness.call(31, 'aula_posts_get_attachment', {
-@@ -768 +768 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -769 +769 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(32, 'aula.posts.get_attachment', {
 +    const out = await harness.call(32, 'aula_posts_get_attachment', {
-@@ -777 +777 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -778 +778 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -  test('aula.posts.get_attachment surfaces download_failed the same way', async () => {
 +  test('aula_posts_get_attachment surfaces download_failed the same way', async () => {
-@@ -779 +779 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
+@@ -780 +780 @@ describe('MCP server: tools/call(aula.messages.get_attachment)', () => {
 -    const out = await harness.call(30, 'aula.posts.get_attachment', {
 +    const out = await harness.call(30, 'aula_posts_get_attachment', {
+diff --git a/packages/mcp-server/src/server.ts b/packages/mcp-server/src/server.ts
+index 50adbb2a38fd8975221df8b22df48ba32c064a66..4d485bb08f502bf7fb25da2191624d6499cde2a3 100644
+--- a/packages/mcp-server/src/server.ts
++++ b/packages/mcp-server/src/server.ts
+@@ -23,2 +23,2 @@
+- *   AULA_MCP_RAW=1            — enable the aula.raw_request escape hatch
+- *   AULA_MCP_WRITE=1          — enable write tools (aula.presence.set_template);
++ *   AULA_MCP_RAW=1            — enable the aula_raw_request escape hatch
++ *   AULA_MCP_WRITE=1          — enable write tools (aula_presence_set_template);
+diff --git a/packages/mcp-server/src/setup.ts b/packages/mcp-server/src/setup.ts
+index 7a29b6ad6652e5cf245ced9b6c8b69019ac0c856..d08f8fa687d80ffa190a1d67acd62d95d329c3c5 100644
+--- a/packages/mcp-server/src/setup.ts
++++ b/packages/mcp-server/src/setup.ts
+@@ -18 +18 @@ const INSTRUCTIONS = [
+-  '1. Call `aula.discover` ONCE per session and reuse the manifest. It returns',
++  '1. Call `aula_discover` ONCE per session and reuse the manifest. It returns',
+@@ -24 +24 @@ const INSTRUCTIONS = [
+-  '   `aula.calendar.events` `profileIds`. Only use `userId` when a tool schema',
++  '   `aula_calendar_events` `profileIds`. Only use `userId` when a tool schema',
+@@ -36 +36 @@ const INSTRUCTIONS = [
+-  "Never re-call `aula.discover` mid-session unless a tool returns 'children",
++  "Never re-call `aula_discover` mid-session unless a tool returns 'children",
 diff --git a/packages/mcp-server/src/tools.test.ts b/packages/mcp-server/src/tools.test.ts
-index 6abd77c..fdfebe8 100644
+index c048f421785894f2963f0d4192b1c637c5452961..45fbedcd26ce17f3f33d71119c4f21bea5186995 100644
 --- a/packages/mcp-server/src/tools.test.ts
 +++ b/packages/mcp-server/src/tools.test.ts
-@@ -54 +54 @@ describe('validateSetTemplateArgs', () => {
+@@ -69 +69 @@ describe('validateSetTemplateArgs', () => {
 - * aula.messages.mark_read is registered only when AULA_MCP_WRITE=1, and its
 + * aula_messages_mark_read is registered only when AULA_MCP_WRITE=1, and its
-@@ -59 +59 @@ describe('validateSetTemplateArgs', () => {
+@@ -74 +74 @@ describe('validateSetTemplateArgs', () => {
 -describe('aula.messages.mark_read', () => {
 +describe('aula_messages_mark_read', () => {
-@@ -97 +97 @@ describe('aula.messages.mark_read', () => {
+@@ -112 +112 @@ describe('aula.messages.mark_read', () => {
 -        if (name === 'aula.messages.mark_read') handler = fn;
 +        if (name === 'aula_messages_mark_read') handler = fn;
-@@ -109 +109 @@ describe('aula.messages.mark_read', () => {
+@@ -124 +124 @@ describe('aula.messages.mark_read', () => {
 -    if (!handler) throw new Error('aula.messages.mark_read was not registered');
 +    if (!handler) throw new Error('aula_messages_mark_read was not registered');
-@@ -178 +178 @@ describe('aula.messages.mark_read', () => {
+@@ -193 +193 @@ describe('aula.messages.mark_read', () => {
 -        if (name === 'aula.messages.mark_read') seen = true;
 +        if (name === 'aula_messages_mark_read') seen = true;
+@@ -265 +265 @@ describe('previewMessage', () => {
+-describe('aula.messages.list_threads content', () => {
++describe('aula_messages_list_threads content', () => {
+@@ -298 +298 @@ describe('aula.messages.list_threads content', () => {
+-        if (name === 'aula.messages.list_threads') handler = fn;
++        if (name === 'aula_messages_list_threads') handler = fn;
+@@ -454 +454 @@ describe('plainTextToHtml', () => {
+-describe('aula.messages.reply', () => {
++describe('aula_messages_reply', () => {
+@@ -476 +476 @@ describe('aula.messages.reply', () => {
+-        if (name === 'aula.messages.reply') handler = fn;
++        if (name === 'aula_messages_reply') handler = fn;
+@@ -488 +488 @@ describe('aula.messages.reply', () => {
+-    if (!handler) throw new Error('aula.messages.reply was not registered');
++    if (!handler) throw new Error('aula_messages_reply was not registered');
+@@ -768 +768 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-      'aula.messages.get_thread',
++      'aula_messages_get_thread',
+@@ -782 +782 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-    })('aula.messages.get_thread');
++    })('aula_messages_get_thread');
+@@ -789 +789 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-      'aula.messages.get_thread',
++      'aula_messages_get_thread',
+@@ -798 +798 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-      'aula.messages.get_attachment',
++      'aula_messages_get_attachment',
+@@ -819 +819 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-    })('aula.notifications.list');
++    })('aula_notifications_list');
+@@ -840 +840 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-    ])('aula.messages.get_thread');
++    ])('aula_messages_get_thread');
+@@ -849 +849 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-    ])('aula.messages.get_attachment');
++    ])('aula_messages_get_attachment');
+@@ -859 +859 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-    })('aula.messages.get_attachment');
++    })('aula_messages_get_attachment');
+@@ -870 +870 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-    await call(tool('aula.messages.get_thread'), { threadId: 3 });
++    await call(tool('aula_messages_get_thread'), { threadId: 3 });
+@@ -872 +872 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-      const out = await call(tool('aula.messages.list_threads'), { includeContent });
++      const out = await call(tool('aula_messages_list_threads'), { includeContent });
+@@ -898,2 +898,2 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-    await call(tool('aula.messages.get_thread'), { threadId: 3 });
+-    const text = JSON.stringify(await call(tool('aula.notifications.list'), {}));
++    await call(tool('aula_messages_get_thread'), { threadId: 3 });
++    const text = JSON.stringify(await call(tool('aula_notifications_list'), {}));
+@@ -909 +909 @@ describe('sensitive gate on get_thread, get_attachment and notifications', () =>
+-    })('aula.notifications.list');
++    })('aula_notifications_list');
 diff --git a/packages/mcp-server/src/tools.ts b/packages/mcp-server/src/tools.ts
-index 572405d..cc5f61b 100644
+index f336b1611b888d33fd4c6be8faa2fb4b3ac7db7a..dd42dee4d6979ecb7784f9ef7e75105d77286a5b 100644
 --- a/packages/mcp-server/src/tools.ts
 +++ b/packages/mcp-server/src/tools.ts
-@@ -28,2 +28,2 @@ const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
+@@ -57,2 +57,2 @@ const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 - * result payload. Shared by aula.messages.get_attachment and
 - * aula.posts.get_attachment — the two differ only in how they arrive at a
 + * result payload. Shared by aula_messages_get_attachment and
 + * aula_posts_get_attachment — the two differ only in how they arrive at a
-@@ -161 +161 @@ export function slimPost(post: AulaPost) {
+@@ -285 +285 @@ export interface SlimPostAttachment {
+-  /** `file` and `media` download with aula.posts.get_attachment; the rest don't. */
++  /** `file` and `media` download with aula_posts_get_attachment; the rest don't. */
+@@ -291 +291 @@ export interface SlimPostAttachment {
+-  /** False when aula.posts.get_attachment can't fetch it. */
++  /** False when aula_posts_get_attachment can't fetch it. */
+@@ -409 +409 @@ export function slimPost(post: AulaPost) {
 -    id: post.id, // needed for aula.posts.get_attachment's postId
 +    id: post.id, // needed for aula_posts_get_attachment's postId
-@@ -188 +188 @@ const SET_TEMPLATE_ACTIVITY_TYPES = [
+@@ -438 +438 @@ const SET_TEMPLATE_ACTIVITY_TYPES = [
 - * Subset of aula.presence.set_template's args that has cross-field rules.
 + * Subset of aula_presence_set_template's args that has cross-field rules.
-@@ -203 +203 @@ export interface SetTemplateArgs {
+@@ -453 +453 @@ export interface SetTemplateArgs {
 - * Cross-field checks for aula.presence.set_template — the rules a flat Zod
 + * Cross-field checks for aula_presence_set_template — the rules a flat Zod
-@@ -233 +233 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -520 +520 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.discover -------------------------------------------------------
 +  // --- aula_discover -------------------------------------------------------
-@@ -236 +236 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -523 +523 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.discover',
 +    'aula_discover',
-@@ -252 +252 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -539 +539 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.profiles.list --------------------------------------------------
 +  // --- aula_profiles_list --------------------------------------------------
-@@ -255 +255 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -542 +542 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.profiles.list',
 +    'aula_profiles_list',
-@@ -267 +267 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -554 +554 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.presence.today -------------------------------------------------
 +  // --- aula_presence_today -------------------------------------------------
-@@ -270 +270 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -557 +557 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.presence.today',
 +    'aula_presence_today',
-@@ -280 +280 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -567 +567 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          .array(z.number().int().positive())
 +          .array(z.number().int().min(1))
-@@ -282 +282 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -569 +569 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          .describe('Aula child IDs (from aula.discover.children[].id)'),
 +          .describe('Aula child IDs (from aula_discover.children[].id)'),
-@@ -291 +291 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -578 +578 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.presence.templates ---------------------------------------------
 +  // --- aula_presence_templates ---------------------------------------------
-@@ -294 +294 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -581 +581 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.presence.templates',
 +    'aula_presence_templates',
-@@ -300 +300 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -587 +587 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        '`aula.presence.today`. `from`/`to` bound the window (YYYY-MM-DD); they default ' +
 +        '`aula_presence_today`. `from`/`to` bound the window (YYYY-MM-DD); they default ' +
-@@ -302 +302 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -589 +589 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        'that `aula.presence.set_template` needs. Read this before changing a schedule.',
 +        'that `aula_presence_set_template` needs. Read this before changing a schedule.',
-@@ -305 +305 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -592 +592 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          .array(z.number().int().positive())
 +          .array(z.number().int().min(1))
-@@ -307 +307 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -594 +594 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          .describe('Aula child IDs (from aula.discover.children[].id)'),
 +          .describe('Aula child IDs (from aula_discover.children[].id)'),
-@@ -325 +325 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -612 +612 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.presence.set_template (gated, write) ---------------------------
 +  // --- aula_presence_set_template (gated, write) ---------------------------
-@@ -333 +333 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -620 +620 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -      'aula.presence.set_template',
 +      'aula_presence_set_template',
-@@ -339 +339 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -626 +626 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          'call once per day to fill a week. Read `aula.presence.templates` first to see ' +
 +          'call once per day to fill a week. Read `aula_presence_templates` first to see ' +
-@@ -350 +350 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -637 +637 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -            .positive()
 +            .min(1)
-@@ -352,2 +352,2 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -639,2 +639,2 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -              'Child institution-profile id — the same id passed to aula.presence.today ' +
 -                'as childIds, and the institutionProfile.id from aula.presence.templates.',
 +              'Child institution-profile id — the same id passed to aula_presence_today ' +
 +                'as childIds, and the institutionProfile.id from aula_presence_templates.',
-@@ -419 +419 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -706 +706 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    // --- aula.presence.report_sick (gated, write) --------------------------
 +    // --- aula_presence_report_sick (gated, write) --------------------------
-@@ -429 +429 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -716 +716 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -      'aula.presence.report_sick',
 +      'aula_presence_report_sick',
-@@ -435 +435 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -722 +722 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          'Aula has no future-dated sick report — use aula.presence.set_template or a ' +
 +          'Aula has no future-dated sick report — use aula_presence_set_template or a ' +
-@@ -440 +440 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -727 +727 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -            .array(z.number().int().positive())
 +            .array(z.number().int().min(1))
-@@ -443,2 +443,2 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -730,2 +730,2 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -              'Child institution-profile ids — the same ids passed to aula.presence.today ' +
 -                'as childIds, i.e. aula.discover children[].id. Must belong to the ' +
 +              'Child institution-profile ids — the same ids passed to aula_presence_today ' +
 +                'as childIds, i.e. aula_discover children[].id. Must belong to the ' +
-@@ -481 +481 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -768 +768 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -              'logged-in guardian. Call aula.discover and use children[].id.',
 +              'logged-in guardian. Call aula_discover and use children[].id.',
-@@ -510 +510 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -797 +797 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -                'as sick. These are not. Use aula.presence.today to see the current status.',
 +                'as sick. These are not. Use aula_presence_today to see the current status.',
-@@ -528 +528 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -815 +815 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    // --- aula.messages.mark_read (gated, write) ----------------------------
 +    // --- aula_messages_mark_read (gated, write) ----------------------------
-@@ -535 +535 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -822 +822 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -      'aula.messages.mark_read',
 +      'aula_messages_mark_read',
-@@ -541 +541 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -828 +828 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          '`aula.messages.list_threads` (thread.latestMessage.id); omit it to mark the ' +
 +          '`aula_messages_list_threads` (thread.latestMessage.id); omit it to mark the ' +
-@@ -546,5 +546 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -833,5 +833 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          threadId: z
 -            .number()
 -            .int()
 -            .positive()
 -            .describe('Thread id from aula.messages.list_threads.'),
 +          threadId: z.number().int().min(1).describe('Thread id from aula_messages_list_threads.'),
-@@ -564 +560 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -851 +847 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        // server-side — same priming as aula.messages.get_thread.
 +        // server-side — same priming as aula_messages_get_thread.
-@@ -592 +588 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -879 +875 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -                'messageId explicitly — aula.messages.list_threads returns it as ' +
 +                'messageId explicitly — aula_messages_list_threads returns it as ' +
-@@ -605 +601 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -891 +887 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-    // --- aula.messages.reply (gated, write) --------------------------------
++    // --- aula_messages_reply (gated, write) --------------------------------
+@@ -897 +893 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-      'aula.messages.reply',
++      'aula_messages_reply',
+@@ -938 +934 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.calendar.events ------------------------------------------------
 +  // --- aula_calendar_events ------------------------------------------------
-@@ -608 +604 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -941 +937 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.calendar.events',
 +    'aula_calendar_events',
-@@ -613 +609 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -948 +944 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        'Call aula.discover first and pass children[].id as profileIds. ' +
 +        'Call aula_discover first and pass children[].id as profileIds. ' +
-@@ -619 +615 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -956 +952 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -          .array(z.number().int().positive())
 +          .array(z.number().int().min(1))
-@@ -622 +618 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -959 +955 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -            'Child institution-profile IDs from aula.discover children[].id. ' +
 +            'Child institution-profile IDs from aula_discover children[].id. ' +
-@@ -628 +624 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -965 +961 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        resourceIds: z.array(z.number().int().positive()).optional(),
 +        resourceIds: z.array(z.number().int().min(1)).optional(),
-@@ -653 +649 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -998 +994 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.notifications.list ---------------------------------------------
 +  // --- aula_notifications_list ---------------------------------------------
-@@ -656 +652 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1001 +997 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.notifications.list',
 +    'aula_notifications_list',
-@@ -664 +660 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1014 +1010 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -      // See aula.messages.get_thread below — guardian profile must be
 +      // See aula_messages_get_thread below — guardian profile must be
-@@ -671 +667 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1024 +1020 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-  // --- aula.groups.list ----------------------------------------------------
++  // --- aula_groups_list ----------------------------------------------------
+@@ -1027 +1023 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-    'aula.groups.list',
++    'aula_groups_list',
+@@ -1050 +1046 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-  // --- aula.contacts.list --------------------------------------------------
++  // --- aula_contacts_list --------------------------------------------------
+@@ -1053 +1049 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-    'aula.contacts.list',
++    'aula_contacts_list',
+@@ -1096 +1092 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.posts.list -----------------------------------------------------
 +  // --- aula_posts_list -----------------------------------------------------
-@@ -674 +670 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1099 +1095 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.posts.list',
 +    'aula_posts_list',
-@@ -723 +719 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1105 +1101 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-        'those with `downloadable: true` open with aula.posts.get_attachment; ' +
++        'those with `downloadable: true` open with aula_posts_get_attachment; ' +
+@@ -1154 +1150 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.raw_request (gated) --------------------------------------------
 +  // --- aula_raw_request (gated) --------------------------------------------
-@@ -727 +723 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1158 +1154 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -      'aula.raw_request',
 +      'aula_raw_request',
-@@ -747 +743 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1178 +1174 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.messages.list_threads ------------------------------------------
 +  // --- aula_messages_list_threads ------------------------------------------
-@@ -750 +746 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1181 +1177 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.messages.list_threads',
 +    'aula_messages_list_threads',
-@@ -773 +769 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1193 +1189 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+-        '`needsSummary: true`. For those, fetch aula.messages.get_thread if you need ' +
++        '`needsSummary: true`. For those, fetch aula_messages_get_thread if you need ' +
+@@ -1225 +1221 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -      // See aula.messages.get_thread below — messaging endpoints 403
 +      // See aula_messages_get_thread below — messaging endpoints 403
-@@ -791 +787 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1292 +1288 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    childIds: z.array(z.number().int().positive()).min(1),
 +    childIds: z.array(z.number().int().min(1)).min(1),
-@@ -841 +837 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1342 +1338 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.ugeplan.easyiq',
 +    'aula_ugeplan_easyiq',
-@@ -855 +851 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1356 +1352 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.ugeplan.meebook',
 +    'aula_ugeplan_meebook',
-@@ -869 +865 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1370 +1366 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.ugeplan.easyiq_skoleportal',
 +    'aula_ugeplan_easyiq_skoleportal',
-@@ -874 +870 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1375 +1371 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        '`aula.ugeplan.easyiq` (widget 0001). Use when discover.detectedWidgets contains "0128".',
 +        '`aula_ugeplan_easyiq` (widget 0001). Use when discover.detectedWidgets contains "0128".',
-@@ -884 +880 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1385 +1381 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.lektier.easyiq',
 +    'aula_lektier_easyiq',
-@@ -889 +885 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1390 +1386 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        '`aula.ugeplan.easyiq_skoleportal` but a separate "Lektier" product. ' +
 +        '`aula_ugeplan_easyiq_skoleportal` but a separate "Lektier" product. ' +
-@@ -900 +896 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1401 +1397 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.opgaver.minuddannelse',
 +    'aula_opgaver_minuddannelse',
-@@ -916 +912 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1417 +1413 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.ugebrev.minuddannelse',
 +    'aula_ugebrev_minuddannelse',
-@@ -929 +925 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1430 +1426 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.huskelisten.systematic',
 +    'aula_huskelisten_systematic',
-@@ -959 +955 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1460 +1456 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.messages.get_thread --------------------------------------------
 +  // --- aula_messages_get_thread --------------------------------------------
-@@ -962 +958 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1463 +1459 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.messages.get_thread',
 +    'aula_messages_get_thread',
-@@ -970 +966 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1475 +1471 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        threadId: z.number().int().positive(),
 +        threadId: z.number().int().min(1),
-@@ -979 +975 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1484 +1480 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -      // this session, even with a fully step-up'd bearer. aula.discover
 +      // this session, even with a fully step-up'd bearer. aula_discover
-@@ -1004 +1000 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1512 +1508 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.messages.get_attachment ----------------------------------------
 +  // --- aula_messages_get_attachment ----------------------------------------
-@@ -1015 +1011 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1523 +1519 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.messages.get_attachment',
 +    'aula_messages_get_attachment',
-@@ -1026 +1022 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1534 +1530 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        '`aula.messages.get_thread`.',
 +        '`aula_messages_get_thread`.',
-@@ -1028 +1024 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1536 +1532 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        threadId: z.number().int().positive(),
 +        threadId: z.number().int().min(1),
-@@ -1061 +1057 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1585 +1581 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.posts.get_attachment -------------------------------------------
 +  // --- aula_posts_get_attachment -------------------------------------------
-@@ -1063 +1059 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1587 +1583 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // Same rationale as aula.messages.get_attachment above: keep the presigned
 +  // Same rationale as aula_messages_get_attachment above: keep the presigned
-@@ -1065 +1061 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1589 +1585 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // already holds the URL, from the attachments array in aula.posts.list.
 +  // already holds the URL, from the attachments array in aula_posts_list.
-@@ -1068 +1064 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1592 +1588 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.posts.get_attachment',
 +    'aula_posts_get_attachment',
-@@ -1074 +1070 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1599 +1595 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        'they appear in the attachments array from `aula.posts.list` — the ' +
 +        'they appear in the attachments array from `aula_posts_list` — the ' +
-@@ -1094 +1090 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1619 +1615 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -  // --- aula.utils.extract_pdf_text ------------------------------------------
 +  // --- aula_utils_extract_pdf_text ------------------------------------------
-@@ -1102 +1098 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1627 +1623 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -    'aula.utils.extract_pdf_text',
 +    'aula_utils_extract_pdf_text',
-@@ -1107 +1103 @@ export function registerTools(server: McpServer, context: AulaContext): void {
+@@ -1632 +1628 @@ export function registerTools(server: McpServer, context: AulaContext): void {
 -        'aula.posts.get_attachment or aula.messages.get_attachment — and ' +
 +        'aula_posts_get_attachment or aula_messages_get_attachment — and ' +
---- a/packages/aula-client/src/aula-client.ts
-+++ b/packages/aula-client/src/aula-client.ts
-@@ -179,6 +179,11 @@
-    */
-   async getPresenceTemplates(args: GetPresenceTemplatesArgs): Promise<PresenceTemplatesData> {
-     if (args.institutionProfileIds.length === 0) return {};
-+    // Presence reads need the guardian profile activated in this HTTP session.
-+    // Establish the login cookies before selecting the profile; discovery may
-+    // run these calls concurrently and its optional context call can fail.
-+    await this.getProfilesByLogin();
-+    await this.getProfileContext('guardian');
-     const params = new URLSearchParams();
-     params.set('method', 'presence.getPresenceTemplates');
-     // Array params take the `[]` suffix, same as childIds[] above.
---- a/packages/aula-client/src/aula-client.test.ts
-+++ b/packages/aula-client/src/aula-client.test.ts
-@@ -375,6 +375,8 @@
-     const http = new FakeHttp();
-     http.enqueue(
-       { status: 200, body: envelope({ presenceWeekTemplates: [] }) }, // probe
-+      { status: 200, body: envelope({ profiles: [] }) }, // login cookies
-+      { status: 200, body: envelope({}) }, // guardian profile context
-       {
-         status: 200,
-         body: envelope({ presenceWeekTemplates: [{ institutionProfile: { id: 10 } }] }),
-@@ -387,12 +389,40 @@
-       toDate: '2026-05-24',
-     });
-     expect(data.presenceWeekTemplates?.[0]?.institutionProfile.id).toBe(10);
--    const url = http.requested[1]?.url ?? '';
-+    expect(new URL(http.requested[1]!.url).searchParams.get('method')).toBe(
-+      'profiles.getProfilesByLogin',
-+    );
-+    expect(new URL(http.requested[2]!.url).searchParams.get('method')).toBe(
-+      'profiles.getProfileContext',
-+    );
-+    expect(new URL(http.requested[2]!.url).searchParams.get('portalrole')).toBe('guardian');
-+    const url = http.requested[3]?.url ?? '';
-     expect(url).toContain('method=presence.getPresenceTemplates');
-     expect(url).toContain('filterInstitutionProfileIds%5B%5D=10');
-     expect(url).toContain('filterInstitutionProfileIds%5B%5D=20');
-     expect(url).toContain('fromDate=2026-05-18');
-     expect(url).toContain('toDate=2026-05-24');
-+  });
-+
-+  test('getPresenceTemplates stops when guardian profile activation fails', async () => {
-+    const http = new FakeHttp();
-+    http.enqueue(
-+      { status: 200, body: envelope({ profiles: [] }) }, // API version probe
-+      { status: 200, body: envelope({ profiles: [] }) }, // login cookies
-+      { status: 403, body: 'Profile activation rejected' },
-+    );
-+    const c = makeClient(http);
-+    await expect(
-+      c.getPresenceTemplates({
-+        institutionProfileIds: [10],
-+        fromDate: '2026-10-09',
-+        toDate: '2027-01-17',
-+      }),
-+    ).rejects.toThrow('API returned status 403');
-+    expect(http.requested.length).toBe(3);
-+    expect(http.requested.some(request => request.url.includes('presence.getPresenceTemplates'))).toBe(
-+      false,
-+    );
-   });
-
-   test('getPresenceTemplates returns {} for empty ids without hitting the network', async () => {
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index f62b251..b34109c 100644
+index e67889bba5451542b0ca483500dacff5911ddad0..cfe4404d244fd860d6cb8bedf23b9cc5cf036982 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -390,2 +390,2 @@ packages:
--  body-parser@2.3.0:
--    resolution: {integrity: sha512-2cGmJupaNgg+QUwVLAucDuWuoMZ6EX9iHDRswZ5lsNYEmwPaRknMPCLZz07yTzVq/83p4o/wzbDZbBrTvGGTIw==}
-+  body-parser@2.4.0:
-+    resolution: {integrity: sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==}
-@@ -570,2 +570,2 @@ packages:
--  fast-uri@3.1.8:
--    resolution: {integrity: sha512-GZMtZUTNRpOVIECoXwLNZS5xUGE+mVNbTB8h/7Rwh2TFWcBQiPzTgyZi05BF9UMZKkLJv8XBRJTlU7zg8+ZfMg==}
-+  fast-uri@3.1.9:
-+    resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
-@@ -638,2 +638,2 @@ packages:
--  ip-address@10.7.3:
--    resolution: {integrity: sha512-A1kdq/tSb5QjvKvAMgIoEvDBIgL7qaqVP/jkvSwYYRZ9iEzvPpopxp2wQfu3SuZRHtpHNxMn8Fs0bS+gf5Xmwg==}
-+  ip-address@10.7.4:
-+    resolution: {integrity: sha512-DWBMKyeM25D70nrIiTkgQth59/G+naKOTep6huF9j+GmeK3DMD60Zvxg5d5qQnz+38AHgou6ean2LECX+lrKDg==}
-@@ -783,0 +784,4 @@ packages:
-+  qs@6.16.1:
-+    resolution: {integrity: sha512-5Px6J7rfHBAGUhNQ3es4YzcOdBBw0SDcVtThJml4RdnKw4tKs2epA0kPZ+K8X+WiHktT93RHVcQ/3ym5aTCgtg==}
-+    engines: {node: '>=0.6'}
-+
-@@ -890,2 +894,2 @@ packages:
--  undici@7.30.0:
--    resolution: {integrity: sha512-dkrQXeHSaoamnItlYbmzG0wFYrM0ZwDxCIg0A7aKjTyyhh9svRzCNFEzV+Vm05/yehjCzjDZ31KXfGEjYSztDQ==}
-+  undici@7.30.1:
-+    resolution: {integrity: sha512-03KrMbjIFDWQR5RNPrSw3bd1r12JpyFQl9/yxjUbJtqkjmllqC5lFjZh6ujeuJCKr8EOQvRW872Oy/az+nLYxg==}
-@@ -1137 +1141 @@ snapshots:
--      fast-uri: 3.1.8
-+      fast-uri: 3.1.9
-@@ -1147 +1151 @@ snapshots:
--  body-parser@2.3.0:
-+  body-parser@2.4.0:
-@@ -1155 +1159 @@ snapshots:
--      qs: 6.16.0
-+      qs: 6.16.1
-@@ -1202 +1206 @@ snapshots:
--      undici: 7.30.0
-+      undici: 7.30.1
-@@ -1321 +1325 @@ snapshots:
--      ip-address: 10.7.3
-+      ip-address: 10.7.4
-@@ -1328 +1332 @@ snapshots:
--      body-parser: 2.3.0
-+      body-parser: 2.4.0
-@@ -1360 +1364 @@ snapshots:
--  fast-uri@3.1.8: {}
-+  fast-uri@3.1.9: {}
-@@ -1439 +1443 @@ snapshots:
--  ip-address@10.7.3: {}
-+  ip-address@10.7.4: {}
-@@ -1554,0 +1559,5 @@ snapshots:
-+  qs@6.16.1:
-+    dependencies:
-+      es-define-property: 1.0.1
-+      side-channel: 1.1.1
-+
-@@ -1702 +1711 @@ snapshots:
--  undici@7.30.0: {}
-+  undici@7.30.1: {}
+@@ -7,0 +8 @@ overrides:
++  css-what: 8.1.0
+@@ -477,3 +478,3 @@ packages:
+-  css-what@6.2.2:
+-    resolution: {integrity: sha512-u/O3vwbptzhMs3L1fQE82ZSLHQQfto5gyZzwteVIEyeaY5Fc7R4dapF/BvRoSYFeqfBk4m0V1Vafq5Pjv25wvA==}
+-    engines: {node: '>= 6'}
++  css-what@8.1.0:
++    resolution: {integrity: sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ==}
++    engines: {node: '>=20.19.0'}
+@@ -1208 +1209 @@ snapshots:
+-      css-what: 6.2.2
++      css-what: 8.1.0
+@@ -1263 +1264 @@ snapshots:
+-      css-what: 6.2.2
++      css-what: 8.1.0
+@@ -1268 +1269 @@ snapshots:
+-  css-what@6.2.2: {}
++  css-what@8.1.0: {}
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 9b12d007c6a1cfbae92c85e5fc114c0b812c539f..bb8dbea1bafd5b2a1c4924b88b53c1f6636ace00 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -15,0 +16,2 @@ overrides:
++  # Cheerio still selects css-what 6.x. Keep the patched parser until its dependency range is updated.
++  css-what: 8.1.0
