@@ -374,7 +374,7 @@
       "compute_host_port": 18440,
       "served_model_name": "Qwen4-35B-FP8",
       "supports_reasoning": true,
-      "context_tokens": 65536,
+      "context_tokens": 524288,
       "concurrency": 2,
       "lifecycle": "operator-on-demand",
       "availability": "candidate",

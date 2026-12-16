@@ -222,7 +222,7 @@ must pass the full qualification suite.
 The [Qwen4 trial](https://github.com/madslundt/HomeCompute/issues/241) uses the
 standard Qwen FP8 checkpoint, RadixArk DFlash2, and the pinned MiaAI Lab
 TensorFold recipe. The [model catalog](../../config/model-catalog.json) records
-the model, recipe, CUDA images, and serving settings for the 64K, two-stream
+the model, recipe, CUDA images, and serving settings for the 512K, two-stream
 text profile. The existing private text proxy serves the trial through the
 `automation-moe` candidate alias after local qualification.
 
@@ -243,15 +243,29 @@ Activate from the Spark release using the host's interactive sudo after the
 workload is idle. Use `activate --interrupt` for an explicitly authorized stop
 with running or queued requests. The switch records the exact Flash-Next
 container and the existing controller configuration before pausing the
-controller. Qwen4 must pass synthetic chat and required tool-call checks before
-the controller resumes with Qwen4 as its default text backend. Activation
-failure restores the previous controller configuration and Qwen3.8 container.
+controller. Qwen4 must advertise the configured context and pass synthetic
+chat, required tool-call, and long-context recall checks before the controller
+resumes with Qwen4 as its default text backend. Activation failure restores the
+previous controller configuration and Qwen3.8 container.
 
 ```bash
 sudo /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh activate
 /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh smoke
 /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh status
 ```
+
+For an existing Qwen4 trial, deploy the selected Spark release first, then
+apply the catalog's context through the same lifecycle. The command waits for
+the proxy and backend to become idle and retains the exact previous Qwen4
+container. A failed health or recall check restores it automatically.
+
+```bash
+sudo /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh reconfigure
+```
+
+Use `restore-context` to recover an interrupted change or go back to the
+previous Qwen4 context. If keeping the earlier context, redeploy its catalog
+revision to align the declared setting with the restored container.
 
 Once Spark reports Qwen4 through the private proxy, publish and deploy the
 reviewed gateway revision to `home-core` to apply the rendered LiteLLM routing change. Verify chat and tool

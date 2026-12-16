@@ -8,6 +8,8 @@ source "$script_dir/lib/config.sh"
 catalog="$script_dir/../config/model-catalog.json"
 state=/var/lib/homecompute-qwen4-trial
 previous="$state/previous-container"
+context_previous="$state/context.previous-container"
+context_pending="$state/context.pending-container"
 controller=homecompute-comfyui-control.service
 controller_config=/etc/homecompute/image-mode.json
 controller_backup="$state/image-mode.previous.json"
@@ -23,8 +25,8 @@ interrupt=false
 die() { printf 'Qwen4 trial: %s\n' "$*" >&2; exit 1; }
 log() { printf 'Qwen4 trial: %s\n' "$*"; }
 usage() {
-  printf '%s\n' 'Usage: setup-compute-qwen4-trial.sh {prepare|activate [--interrupt]|smoke|status|restore}' \
-    'Prepare runs as the Spark operator. Activate and restore run as root from the active release.'
+  printf '%s\n' 'Usage: setup-compute-qwen4-trial.sh {prepare|activate [--interrupt]|reconfigure|restore-context|smoke|status|restore}' \
+    'Prepare runs as the Spark operator. Lifecycle changes run as root from the active release.'
 }
 
 load_trial() {
@@ -265,8 +267,207 @@ rollback_on_failure() {
   exit "$result"
 }
 
+start_trial() {
+  local image="$1"
+  docker run --detach --pull never --name "$container" --label homecompute.managed=qwen4-trial \
+    --restart no --gpus all --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g --shm-size=1g --log-driver local \
+    --publish "127.0.0.1:$port:8080" --user "$(id -u "$operator"):$(id -g "$operator")" \
+    --mount "type=bind,src=$model_dir,dst=/model,readonly" \
+    --mount "type=bind,src=$draft_dir,dst=/drafter,readonly" \
+    --env HF_HUB_OFFLINE=1 --env "TENSORFOLD_CUDA_MEMORY_LIMIT_GB=$memory_limit" \
+    --env "TF_FLASHNEXT_KV_PAGES=$kv_pages" --env TF_FLASHNEXT_DECODE_GRAPH=0 \
+    --env TF_FLASHNEXT_TAP=6 --env TF_FLASHNEXT_DENSE_FP8=1 --env TF_FLASHNEXT_HEAD_FP8=1 \
+    --env TF_FLASHNEXT_HC_FP8=1 --env TF_FLASHNEXT_POOLED_FP8=1 --env TF_FLASHNEXT_MOE_DECODE_FP8=1 \
+    --env TF_FLASHNEXT_CHUNK=4352 "$image" serve /model --name "$served_name" --backend cuda \
+    --host 0.0.0.0 --port 8080 --context "$context" --parallel "$parallel" --kv-cache "$kv_dtype" \
+    --prompt-cache-gib "$prompt_cache" --max-tokens "$generation_tokens" --no-thinking \
+    --no-update-check --snapshot-dir none --max-snapshots 0 --drafter /drafter >/dev/null
+}
+
+wait_trial() {
+  local deadline=$((SECONDS + 900))
+  until curl --noproxy '*' -fsS --max-time 3 "$url/v1/models" >/dev/null 2>&1; do
+    [[ "$(docker inspect -f '{{.State.Running}}' "$container")" == true ]] || die 'Qwen4 exited before readiness'
+    (( SECONDS < deadline )) || die 'Qwen4 readiness timed out'
+    sleep 5
+  done
+}
+
+qualify_trial() {
+  wait_trial
+  curl --noproxy '*' -fsS --max-time 5 "$url/v1/models" |
+    jq -e --arg model "$served_name" --argjson context "$context" \
+      'any(.data[]; .id == $model and .context_length == $context)' >/dev/null ||
+    die 'Qwen4 did not advertise the configured context window'
+  smoke
+  if (( context >= 524288 )); then
+    log 'Checking a synthetic prompt near the configured context limit'
+    long_context_smoke
+  fi
+}
+
+start_proxy() {
+  systemctl start "$controller"
+  local deadline=$((SECONDS + 30))
+  until controller_ready 2>/dev/null; do
+    (( SECONDS < deadline )) || die 'Qwen4 proxy readiness timed out'
+    sleep 2
+  done
+  curl --noproxy '*' -fsS --max-time 5 "$controller_proxy/v1/models" |
+    jq -e --arg model "$served_name" 'any(.data[]; .id == $model)' >/dev/null ||
+    die 'The private proxy did not advertise Qwen4'
+}
+
+long_context_smoke() {
+  python3 -I - "$url" "$served_name" "$context" <<'PY'
+import json
+import sys
+import urllib.request
+
+base, name, context = sys.argv[1:]
+context = int(context)
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+needle = "LIME-7329"
+# The pinned Qwen tokenizer encodes each occurrence as two tokens.
+padding = " pebble" * (context * 47 // 200)
+body = {
+    "model": name,
+    "messages": [{
+        "role": "user",
+        "content": (
+            f"Remember the test code {needle}. The following repeated words are padding.\n"
+            f"{padding}\n{padding}\nWhat was the test code? Reply with only the exact code."
+        ),
+    }],
+    "temperature": 0,
+    "max_tokens": 32,
+    "chat_template_kwargs": {"enable_thinking": False},
+}
+request = urllib.request.Request(
+    f"{base}/v1/chat/completions",
+    data=json.dumps(body).encode(),
+    headers={"Content-Type": "application/json"},
+)
+with client.open(request, timeout=600) as response:
+    result = json.load(response)
+prompt_tokens = result.get("usage", {}).get("prompt_tokens", 0)
+if result.get("model") != name or not context * 9 // 10 <= prompt_tokens < context:
+    raise SystemExit(f"Unexpected model or long-context prompt size: {prompt_tokens}")
+answer = result["choices"][0]["message"].get("content") or ""
+if answer.strip().strip(chr(96)) != needle:
+    raise SystemExit("Qwen4 did not recall the synthetic long-context test code")
+print(f"{name}: recalled the test code from a {prompt_tokens:,}-token prompt")
+PY
+}
+
+require_qwen4_controller() {
+  [[ -f "$previous" && -f "$controller_config" && ! -L "$controller_config" &&
+     "$(stat -c '%u:%a' "$controller_config")" == 0:600 ]] ||
+    die 'The existing Qwen4 trial or trusted controller configuration is missing'
+  jq -e --arg container "$container" --arg url "$url" \
+    '.default_text.container == $container and .default_text.base_url == $url' "$controller_config" >/dev/null ||
+    die 'The text controller does not point to this Qwen4 trial'
+}
+
+wait_idle_qwen4() {
+  local deadline=$((SECONDS + 300)) idle=0
+  log 'Waiting for an idle Qwen4 backend and private proxy'
+  while (( SECONDS < deadline )); do
+    if curl --noproxy '*' -fsS --max-time 5 "$controller_status/status" |
+        jq -e '.mode == "text" and .text_running and .text_ready and (.comfy_running | not)' >/dev/null &&
+       curl --noproxy '*' -fsS --max-time 5 "$controller_status/llm-status" |
+        jq -e '.available and .active_requests == 0' >/dev/null &&
+       curl --noproxy '*' -fsS --max-time 5 "$url/metrics" |
+        awk '
+          $1 == "tensorfold:requests_running" { running = 1; requests += $2 }
+          $1 == "tensorfold:requests_waiting" { waiting = 1; requests += $2 }
+          END { exit !(running && waiting && requests == 0) }
+        '; then
+      idle=$((idle + 1))
+      (( idle < 2 )) || return 0
+    else
+      idle=0
+    fi
+    sleep 2
+  done
+  die 'Could not verify an idle Qwen4 backend within five minutes; the current container was left running'
+}
+
+context_backup_name() {
+  local old="$1"
+  printf '%s-before-%s\n' "$container" "${old:0:16}"
+}
+
+restore_context() {
+  local record="$1" old backup name installed
+  old="$(cat -- "$record")"
+  [[ "$old" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid previous Qwen4 container identity'
+  backup="$(context_backup_name "$old")"
+  name="$(docker inspect -f '{{.Name}} {{index .Config.Labels "homecompute.managed"}}' "$old")"
+  [[ "$name" == "/$backup qwen4-trial" || "$name" == "/$container qwen4-trial" ]] ||
+    die 'The retained Qwen4 container identity changed; recovery is pending'
+  systemctl stop "$controller"
+  installed="$(docker ps -a -q --filter "name=^/$container$" --no-trunc)"
+  if [[ -n "$installed" && "$installed" != "$old" ]]; then
+    [[ "$(docker inspect -f '{{index .Config.Labels "homecompute.managed"}}' "$installed")" == qwen4-trial ]] ||
+      die 'Conflicting container name; context recovery is pending'
+    docker rm -f "$installed" >/dev/null
+  fi
+  if [[ "$name" == "/$backup qwen4-trial" ]]; then
+    docker rename "$old" "$container"
+  fi
+  docker start "$old" >/dev/null
+  wait_trial
+  start_proxy
+  rm -- "$record"
+  log 'Restored the previous Qwen4 container and verified the private proxy'
+}
+
+rollback_context_on_failure() {
+  local result=$?
+  trap - EXIT INT TERM HUP
+  if (( result != 0 )); then
+    log 'Context change failed. Restoring the previous Qwen4 container.'
+    restore_context "$context_pending"
+  fi
+  exit "$result"
+}
+
+reconfigure() {
+  local image old advertised
+  [[ ! -e "$context_pending" ]] || die 'Run restore-context for the interrupted context change'
+  require_qwen4_controller
+  image="$(prepared_image)" || die 'The pinned Qwen4 image is missing'
+  verify_snapshots
+  old="$(docker inspect -f '{{.Id}} {{.State.Running}} {{.Image}} {{index .Config.Labels "homecompute.managed"}}' "$container")"
+  [[ "$old" =~ ^([0-9a-f]{64})\ true\ "$image"\ qwen4-trial$ ]] ||
+    die 'The expected managed Qwen4 image is not running'
+  old="${BASH_REMATCH[1]}"
+  advertised="$(curl --noproxy '*' -fsS --max-time 5 "$url/v1/models" |
+    jq -er --arg model "$served_name" '.data[] | select(.id == $model) | .context_length')"
+  if [[ "$advertised" == "$context" ]]; then
+    log "Already serving the configured $context-token context"
+    return
+  fi
+  wait_idle_qwen4
+  printf '%s\n' "$old" >"$context_pending.tmp"
+  mv -f -- "$context_pending.tmp" "$context_pending"
+  trap rollback_context_on_failure EXIT
+  trap 'exit 130' INT TERM HUP
+  systemctl stop "$controller"
+  docker stop "$old" >/dev/null
+  docker rename "$old" "$(context_backup_name "$old")"
+  start_trial "$image"
+  qualify_trial
+  start_proxy
+  mv -f -- "$context_pending" "$context_previous"
+  trap - EXIT INT TERM HUP
+  log "Serving $context tokens with $parallel streams. The previous Qwen4 container is retained."
+}
+
 activate() {
-  local image old metrics counts deadline
+  local image old metrics counts
   [[ ! -e "$previous" && ! -L "$previous" ]] || die 'Run smoke or restore for the existing trial'
   [[ -z "$(docker ps -a -q --filter "name=^/$container$")" ]] || die 'A container already uses the trial name'
   [[ -f "$cache/prepare.lock" ]] || die 'Run prepare before activating'
@@ -307,37 +508,10 @@ activate() {
   trap 'exit 130' INT TERM HUP
   systemctl stop "$controller"
   docker stop "$old" >/dev/null
-  docker run --detach --pull never --name "$container" --label homecompute.managed=qwen4-trial \
-    --restart no --gpus all --read-only --cap-drop ALL --security-opt no-new-privileges \
-    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g --shm-size=1g --log-driver local \
-    --publish "127.0.0.1:$port:8080" --user "$(id -u "$operator"):$(id -g "$operator")" \
-    --mount "type=bind,src=$model_dir,dst=/model,readonly" \
-    --mount "type=bind,src=$draft_dir,dst=/drafter,readonly" \
-    --env HF_HUB_OFFLINE=1 --env "TENSORFOLD_CUDA_MEMORY_LIMIT_GB=$memory_limit" \
-    --env "TF_FLASHNEXT_KV_PAGES=$kv_pages" --env TF_FLASHNEXT_DECODE_GRAPH=0 \
-    --env TF_FLASHNEXT_TAP=6 --env TF_FLASHNEXT_DENSE_FP8=1 --env TF_FLASHNEXT_HEAD_FP8=1 \
-    --env TF_FLASHNEXT_HC_FP8=1 --env TF_FLASHNEXT_POOLED_FP8=1 --env TF_FLASHNEXT_MOE_DECODE_FP8=1 \
-    --env TF_FLASHNEXT_CHUNK=4352 "$image" serve /model --name "$served_name" --backend cuda \
-    --host 0.0.0.0 --port 8080 --context "$context" --parallel "$parallel" --kv-cache "$kv_dtype" \
-    --prompt-cache-gib "$prompt_cache" --max-tokens "$generation_tokens" --no-thinking \
-    --no-update-check --snapshot-dir none --max-snapshots 0 --drafter /drafter >/dev/null
-  deadline=$((SECONDS + 900))
-  until curl --noproxy '*' -fsS --max-time 3 "$url/v1/models" >/dev/null 2>&1; do
-    [[ "$(docker inspect -f '{{.State.Running}}' "$container")" == true ]] || die 'Qwen4 exited before readiness'
-    (( SECONDS < deadline )) || die 'Qwen4 readiness timed out'
-    sleep 5
-  done
-  smoke
+  start_trial "$image"
+  qualify_trial
   install_controller_config "$state/image-mode.qwen4.json"
-  systemctl start "$controller"
-  deadline=$((SECONDS + 30))
-  until controller_ready 2>/dev/null; do
-    (( SECONDS < deadline )) || die 'Qwen4 proxy readiness timed out'
-    sleep 2
-  done
-  curl --noproxy '*' -fsS --max-time 5 "$controller_proxy/v1/models" |
-    jq -e --arg model "$served_name" 'any(.data[]; .id == $model)' >/dev/null ||
-    die 'The private proxy did not advertise Qwen4'
+  start_proxy
   trap - EXIT INT TERM HUP
   log "Running at $url/v1 through the private text controller with image $image"
 }
@@ -351,7 +525,7 @@ case "$command" in
       usage >&2; exit 2
     fi
     ;;
-  prepare|smoke|status|restore) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
+  prepare|reconfigure|restore-context|smoke|status|restore) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
 [[ "$(hostname -s)" == home-spark && "$(uname -m)" == aarch64 ]] || die 'Run on the ARM64 home-spark host'
@@ -359,12 +533,34 @@ load_trial
 case "$command" in
   prepare) prepare ;;
   activate) require_active_root; activate ;;
+  reconfigure) require_active_root; reconfigure ;;
+  restore-context)
+    require_active_root
+    require_qwen4_controller
+    if [[ -f "$context_pending" ]]; then
+      restore_context "$context_pending"
+    elif [[ -f "$context_previous" ]]; then
+      wait_idle_qwen4
+      mv -f -- "$context_previous" "$context_pending"
+      restore_context "$context_pending"
+    else
+      log 'No previous Qwen4 context is recorded'
+    fi
+    ;;
   smoke) smoke ;;
   status)
     printf 'model: %s@%s\ndrafter: %s@%s\n' "$model_id" "$model_revision" "$draft_id" "$draft_revision"
     printf 'prepared image: %s\n' "$(prepared_image || printf 'pending')"
+    printf 'catalog context: %s tokens, %s streams\n' "$context" "$parallel"
+    effective_context="$(curl --noproxy '*' -fsS --max-time 5 "$url/v1/models" 2>/dev/null |
+      jq -er --arg model "$served_name" '.data[] | select(.id == $model) | .context_length' || printf 'unavailable')"
+    printf 'served context: %s\n' "$effective_context"
     docker ps -a --filter "name=^/$container$" --filter "name=^/$predecessor$" \
       --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}'
     ;;
-  restore) require_active_root; restore ;;
+  restore)
+    require_active_root
+    [[ ! -e "$context_pending" ]] || die 'Run restore-context before restoring Qwen3.8'
+    restore
+    ;;
 esac
