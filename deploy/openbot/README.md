@@ -133,7 +133,32 @@ The existing HomeCompute MCP connection provides `blender-preview_scene`.
 In a new owner thread, ask the agent to call the tool to render a blue box
 and an orange sphere. It accepts up to 12 boxes, spheres, cylinders or cones
 with optional location, size, rotation and RGB color, and returns a 256×256
-PNG. A vision-capable model and client can inspect the rendered image.
+PNG. Save that PNG in the owner agent's workspace and call Hermes' built-in
+`vision_analyze` with its local path. For example, render the blue box on the
+left and the orange sphere on the right, then ask vision to identify the
+shapes, colors, and positions from the saved image.
+
+Install and check the owner-only vision service from current published master:
+
+```bash
+./scripts/setup-openbot-guest.sh vision apply
+./scripts/setup-openbot-guest.sh vision status
+```
+
+The agents VM runs pinned llama.cpp with a Qwen3.5-2B GGUF and its vision
+projector. The installer verifies both file hashes before starting the service.
+The backend shares an isolated Docker network with the owner server, uses one
+inference slot and two CPU cores, and publishes no ports. Render pixels stay
+on that network. The installer changes only Hermes' auxiliary vision route and
+adds a guard that stops Hermes retrying this endpoint's failures on the chat
+model. Check the guard with `vision status` after an embedded Hermes update
+and review the fallback hook if the upstream code changes. Open a new
+OpenBot thread after applying the configuration.
+
+Use `./scripts/setup-openbot-guest.sh vision rollback` to restore the previous
+Hermes vision settings, undo the local guard, and stop the backend. The pinned
+weights remain cached under `/var/lib/homecompute-openbot-vision/models`.
+
 Use [Paseo's Blender workspace](../paseo/README.md#headless-blender) for
 custom geometry, editable files and exports.
 

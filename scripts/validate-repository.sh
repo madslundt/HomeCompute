@@ -1593,6 +1593,21 @@ grep -Fq 'release_image_id=' \
   "$REPO_ROOT/deploy/openbot/homecompute-openbot-health"
 
 docker compose --project-directory "$REPO_ROOT/deploy/openbot" \
+  -f "$REPO_ROOT/deploy/openbot/compose.vision.yaml" config --format json |
+  jq -e '
+    (.services | keys == ["vision"]) and
+    (.services.vision |
+      (.image | test("^ghcr[.]io/ggml-org/llama[.]cpp:[^@]+@sha256:[0-9a-f]{64}$")) and
+      .platform == "linux/amd64" and
+      .read_only and .cap_drop == ["ALL"] and .ports == null and
+      (.networks | keys == ["private"]) and .logging.driver == "none" and
+      (.volumes | length == 1 and .[0].target == "/models" and .[0].read_only)) and
+    (.networks.private | .internal == true and .enable_ipv6 != true and
+      .driver_opts["com.docker.network.bridge.gateway_mode_ipv4"] == "isolated")
+  ' >/dev/null
+python3 "$REPO_ROOT/tests/openbot-vision-test.py"
+
+docker compose --project-directory "$REPO_ROOT/deploy/openbot" \
   -f "$REPO_ROOT/deploy/openbot/compose.partner.yaml" config --format json |
   jq -e --slurpfile config "$REPO_ROOT/config/openbot-network.json" '
     $config[0].partner as $partner |

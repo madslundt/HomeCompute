@@ -24,7 +24,7 @@ readonly ASSETS=(
 
 usage() {
   cat <<'EOF'
-Usage: setup-openbot-guest.sh install|retire-operator|purge-retired-operator|plan-team-image|upgrade-team-image|login|status|configure-compression|configure-model-gateway|personal-models|hermes-sol|hermes-models
+Usage: setup-openbot-guest.sh install|retire-operator|purge-retired-operator|plan-team-image|upgrade-team-image|login|status|configure-compression|configure-model-gateway|personal-models|vision|hermes-sol|hermes-models
 
 install  Install or reconcile the pinned service in the agents VM. The current
          checkout must be a clean commit equal to origin/master and Home Core's
@@ -39,6 +39,7 @@ login    Complete the official email-code server sign-in in this terminal.
 configure-compression  Apply only the Hermes threshold from current published master.
 configure-model-gateway  Verify keyless HTTPS and migrate the embedded Hermes model settings.
 personal-models [plan|apply|rollback]  Reconcile the three owner interactive model choices.
+vision {prepare|apply|status|rollback}  Manage the private owner Hermes vision backend.
 hermes-sol [plan|apply|rollback]      Set the owner OpenBot Hermes agent to native Hermes with ChatGPT Sol.
 hermes-models [plan|apply]           Add the ChatGPT catalog to the owner Hermes picker.
 install-partner          Install the independent household server from published master.
@@ -106,6 +107,26 @@ configure_model_gateway() {
   revision="$(git -C "$REPO_ROOT" rev-parse HEAD)"
   git -C "$REPO_ROOT" show "$revision:scripts/configure-openbot-hermes.py" |
     ssh_guest python3 -
+}
+
+vision() {
+  local mode=${1:-status} revision
+  case "$mode" in
+    prepare|apply)
+      require_current_master_checkout
+      revision="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+      git -C "$REPO_ROOT" archive "$revision" deploy/openbot/{compose.vision.yaml,homecompute-openbot-vision.service,vision-configure.py,vision-install.sh,vision-manage.sh} |
+        ssh_guest "set -eu; stage=\$(mktemp -d); trap 'rm -rf -- \"\$stage\"' EXIT; \
+          tar -xf - -C \"\$stage\"; sudo -n bash \"\$stage/deploy/openbot/vision-install.sh\" $mode $revision"
+      ;;
+    status|rollback)
+      require_current_master_checkout
+      revision="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+      git -C "$REPO_ROOT" show "$revision:deploy/openbot/vision-install.sh" |
+        ssh_guest sudo -n bash -s -- "$mode"
+      ;;
+    *) usage >&2; return 2 ;;
+  esac
 }
 
 personal_models() {
@@ -733,6 +754,11 @@ main() {
   if [[ "${1:-}" == hermes-models && $# -le 2 ]]; then
     shift
     owner_hermes_models hermes-chatgpt-catalog "$@"
+    return
+  fi
+  if [[ "${1:-}" == vision && $# -le 2 ]]; then
+    shift
+    vision "$@"
     return
   fi
   if [[ "${1:-}" == personal-models && $# -le 2 ]]; then

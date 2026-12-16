@@ -1,0 +1,17 @@
+[Unit]
+Description=HomeCompute private OpenBot vision service
+BindsTo=homecompute-openbot.service docker.service
+After=homecompute-openbot.service docker.service
+PartOf=homecompute-openbot.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/etc/homecompute-openbot-vision/current
+ExecStart=/bin/bash ./manage.sh start
+ExecStop=/bin/bash ./manage.sh stop
+TimeoutStartSec=150
+TimeoutStopSec=45
+
+[Install]
+WantedBy=homecompute-openbot.service

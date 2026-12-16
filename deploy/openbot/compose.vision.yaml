@@ -1,0 +1,55 @@
+services:
+  vision:
+    container_name: homecompute-openbot-vision
+    image: ghcr.io/ggml-org/llama.cpp:server-b13258@sha256:7b242620b123cbc1e23550cef5479533e33e11b23dd48eeda4c2af892f1f6ddc
+    platform: linux/amd64
+    init: true
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    cpus: 2.0
+    mem_limit: 3500m
+    pids_limit: 128
+    logging:
+      driver: none
+    command:
+      - --model
+      - /models/model.gguf
+      - --mmproj
+      - /models/mmproj.gguf
+      - --alias
+      - openbot-vision
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "4096"
+      - --parallel
+      - "1"
+      - --threads
+      - "2"
+      - --reasoning
+      - "off"
+      - --n-predict
+      - "384"
+      - --no-webui
+      - --log-disable
+    volumes:
+      - type: bind
+        source: /var/lib/homecompute-openbot-vision/models
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [private]
+
+networks:
+  private:
+    name: homecompute-openbot-vision
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
