@@ -72,6 +72,14 @@ class ChatGPTConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 DEPLOY.render_fjord(baseline, candidate)
 
+    def test_fjord_access_scope_preserves_private_group_and_other_settings(self):
+        prior = SOURCE.replace("[fjord-read, all-harness-mcps]", "[fjord-read]")
+        self.assertEqual(DEPLOY.render_fjord_access(prior, SOURCE), SOURCE)
+        for candidate in (SOURCE.replace("fjord-read, ", ""), SOURCE + "# unrelated\n",
+                          SOURCE.replace("allow_all_keys: false", "allow_all_keys: true")):
+            with self.assertRaises(ValueError):
+                DEPLOY.render_fjord_access(prior, candidate)
+
     def test_reasoning_scope_preserves_the_rest_of_the_running_config(self):
         baseline = FLASH_NEXT_BASELINE.replace("      supports_reasoning: true\n", "", 1)
         expected = FLASH_NEXT_BASELINE

@@ -65,7 +65,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
 
     def test_server_registration_is_never_public_and_uses_named_access_groups(self) -> None:
         self.assertIn("allow_all_keys: false", CONFIG)
-        self.assertEqual(CONFIG.count("all-harness-mcps]"), 7)
+        self.assertEqual(CONFIG.count("all-harness-mcps]"), 8)
         blender = CONFIG.split("  blender:\n", 1)[1].split("  dinero:\n", 1)[0]
         self.assertIn("url: http://blender-mcp:18096/mcp", blender)
         self.assertIn("allow_all_keys: false", blender)
@@ -91,7 +91,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("transport: http", fjord)
         self.assertIn("allow_all_keys: false", fjord)
         self.assertIn("available_on_public_internet: false", fjord)
-        self.assertIn("access_groups: [fjord-read]", fjord)
+        self.assertIn("access_groups: [fjord-read, all-harness-mcps]", fjord)
         self.assertIn("allowed_tools: [spending_summary, spending_period, spending_months, find_expenses]", fjord)
         self.assertNotIn("fjord", CADDY)
 

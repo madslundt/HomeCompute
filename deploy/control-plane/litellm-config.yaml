@@ -1049,7 +1049,7 @@ mcp_servers:
     description: Read-only Fjord household spending and transactions in Danish øre
     allow_all_keys: false
     available_on_public_internet: false
-    access_groups: [fjord-read]
+    access_groups: [fjord-read, all-harness-mcps]
     allowed_tools: [spending_summary, spending_period, spending_months, find_expenses]
   blender:
     url: http://blender-mcp:18096/mcp

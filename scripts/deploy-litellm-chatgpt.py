@@ -102,6 +102,14 @@ def render_fjord(baseline, source):
     return source
 
 
+def render_fjord_access(baseline, source):
+    old = "    access_groups: [fjord-read]\n"
+    new = "    access_groups: [fjord-read, all-harness-mcps]\n"
+    if baseline.count(old) != 1 or baseline.replace(old, new) != source:
+        raise ValueError("Expected only the Fjord harness grant to change")
+    return source
+
+
 def run(*args, env=None, timeout=30):
     result = subprocess.run(
         args, env=env, capture_output=True, text=True, timeout=timeout,
@@ -213,7 +221,8 @@ def install_config(path, text):
             temporary.unlink(missing_ok=True)
 
 
-def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False):
+def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
+           previous_fjord_revision=None):
     if os.geteuid() != 0 or socket.gethostname() != "home-core":
         raise ValueError("Run as root on home-core")
     with (STATE / "deploy.lock").open("a") as lock:
@@ -236,6 +245,12 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False):
         else:
             directory, render = "litellm-chatgpt", render_aliases
         generated = STATE / directory / f"{base_revision}-{revision}.yaml"
+        if previous_fjord_revision:
+            if not fjord_mcp or not SHA.fullmatch(previous_fjord_revision) or previous_fjord_revision == revision:
+                raise ValueError("Expected a distinct prior Fjord rollout revision with --fjord-mcp")
+            prior = generated.with_name(f"{base_revision}-{previous_fjord_revision}.yaml")
+            render_fjord(baseline.read_text(), prior.read_text())
+            baseline, render = prior, render_fjord_access
         container = inspection()
         current = mounted_source(container)
         if current not in (baseline, generated):
@@ -268,12 +283,14 @@ def main():
                        help="Apply only the addition of the Fjord MCP server")
     scope.add_argument("--automation-reasoning", action="store_true",
                        help="Apply only the automation-moe reasoning capability flag")
+    parser.add_argument("--previous-fjord-revision",
+                        help="Extend or restore this existing private Fjord rollout")
     args = parser.parse_args()
     if not SHA.fullmatch(args.revision):
         parser.error("revision must be a full lowercase Git SHA")
     try:
         deploy(args.action, args.revision, automation_reasoning=args.automation_reasoning,
-               fjord_mcp=args.fjord_mcp)
+               fjord_mcp=args.fjord_mcp, previous_fjord_revision=args.previous_fjord_revision)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"LiteLLM deployment failed: {error}", file=sys.stderr)
         return 1
