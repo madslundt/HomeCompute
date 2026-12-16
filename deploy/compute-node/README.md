@@ -267,6 +267,20 @@ Use `restore-context` to recover an interrupted change or go back to the
 previous Qwen4 context. If keeping the earlier context, redeploy its catalog
 revision to align the declared setting with the restored container.
 
+To test four streams, deploy the selected Spark release and run:
+
+```bash
+sudo /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh test-four-streams
+```
+
+The test waits for idle, pauses the private text proxy and keeps the original
+512K two-stream container for restoration. It starts the same image at 512K
+with four streams, sends one near-512K request and three short requests
+together, and prints a JSON result with prompt sizes, time to first token,
+completion time, backend concurrency and queue counts, and sampled host
+memory and swap. The two-stream container resumes after the test. Use
+`restore-context` from the same release if the test is interrupted.
+
 Once Spark reports Qwen4 through the private proxy, publish and deploy the
 reviewed gateway revision to `home-core` to apply the rendered LiteLLM routing change. Verify chat and tool
 calls using an existing credential scoped to `automation-moe`. The Spark-local

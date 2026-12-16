@@ -25,7 +25,7 @@ interrupt=false
 die() { printf 'Qwen4 trial: %s\n' "$*" >&2; exit 1; }
 log() { printf 'Qwen4 trial: %s\n' "$*"; }
 usage() {
-  printf '%s\n' 'Usage: setup-compute-qwen4-trial.sh {prepare|activate [--interrupt]|reconfigure|restore-context|smoke|status|restore}' \
+  printf '%s\n' 'Usage: setup-compute-qwen4-trial.sh {prepare|activate [--interrupt]|reconfigure|test-four-streams|restore-context|smoke|status|restore}' \
     'Prepare runs as the Spark operator. Lifecycle changes run as root from the active release.'
 }
 
@@ -268,7 +268,7 @@ rollback_on_failure() {
 }
 
 start_trial() {
-  local image="$1"
+  local image="$1" streams="${2:-$parallel}"
   docker run --detach --pull never --name "$container" --label homecompute.managed=qwen4-trial \
     --restart no --gpus all --read-only --cap-drop ALL --security-opt no-new-privileges \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g --shm-size=1g --log-driver local \
@@ -280,7 +280,7 @@ start_trial() {
     --env TF_FLASHNEXT_TAP=6 --env TF_FLASHNEXT_DENSE_FP8=1 --env TF_FLASHNEXT_HEAD_FP8=1 \
     --env TF_FLASHNEXT_HC_FP8=1 --env TF_FLASHNEXT_POOLED_FP8=1 --env TF_FLASHNEXT_MOE_DECODE_FP8=1 \
     --env TF_FLASHNEXT_CHUNK=4352 "$image" serve /model --name "$served_name" --backend cuda \
-    --host 0.0.0.0 --port 8080 --context "$context" --parallel "$parallel" --kv-cache "$kv_dtype" \
+    --host 0.0.0.0 --port 8080 --context "$context" --parallel "$streams" --kv-cache "$kv_dtype" \
     --prompt-cache-gib "$prompt_cache" --max-tokens "$generation_tokens" --no-thinking \
     --no-update-check --snapshot-dir none --max-snapshots 0 --drafter /drafter >/dev/null
 }
@@ -294,12 +294,16 @@ wait_trial() {
   done
 }
 
-qualify_trial() {
+check_trial_context() {
   wait_trial
   curl --noproxy '*' -fsS --max-time 5 "$url/v1/models" |
     jq -e --arg model "$served_name" --argjson context "$context" \
       'any(.data[]; .id == $model and .context_length == $context)' >/dev/null ||
     die 'Qwen4 did not advertise the configured context window'
+}
+
+qualify_trial() {
+  check_trial_context
   smoke
   if (( context >= 524288 )); then
     log 'Checking a synthetic prompt near the configured context limit'
@@ -434,22 +438,22 @@ rollback_context_on_failure() {
   exit "$result"
 }
 
-reconfigure() {
-  local image old advertised
+require_context_change() {
   [[ ! -e "$context_pending" ]] || die 'Run restore-context for the interrupted context change'
   require_qwen4_controller
-  image="$(prepared_image)" || die 'The pinned Qwen4 image is missing'
   verify_snapshots
+}
+
+running_trial_id() {
+  local image="$1" old
   old="$(docker inspect -f '{{.Id}} {{.State.Running}} {{.Image}} {{index .Config.Labels "homecompute.managed"}}' "$container")"
   [[ "$old" =~ ^([0-9a-f]{64})\ true\ "$image"\ qwen4-trial$ ]] ||
     die 'The expected managed Qwen4 image is not running'
-  old="${BASH_REMATCH[1]}"
-  advertised="$(curl --noproxy '*' -fsS --max-time 5 "$url/v1/models" |
-    jq -er --arg model "$served_name" '.data[] | select(.id == $model) | .context_length')"
-  if [[ "$advertised" == "$context" ]]; then
-    log "Already serving the configured $context-token context"
-    return
-  fi
+  printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+start_context_change() {
+  local image="$1" old="$2" streams="$3"
   wait_idle_qwen4
   printf '%s\n' "$old" >"$context_pending.tmp"
   mv -f -- "$context_pending.tmp" "$context_pending"
@@ -458,12 +462,49 @@ reconfigure() {
   systemctl stop "$controller"
   docker stop "$old" >/dev/null
   docker rename "$old" "$(context_backup_name "$old")"
-  start_trial "$image"
+  start_trial "$image" "$streams"
+}
+
+reconfigure() {
+  local image old advertised deployed_streams
+  require_context_change
+  image="$(prepared_image)" || die 'The pinned Qwen4 image is missing'
+  old="$(running_trial_id "$image")"
+  advertised="$(curl --noproxy '*' -fsS --max-time 5 "$url/v1/models" |
+    jq -er --arg model "$served_name" '.data[] | select(.id == $model) | .context_length')"
+  deployed_streams="$(running_trial_streams "$old")"
+  if [[ "$advertised" == "$context" && "$deployed_streams" == "$parallel" ]]; then
+    log "Already serving $context tokens with $parallel streams"
+    return
+  fi
+  start_context_change "$image" "$old" "$parallel"
   qualify_trial
   start_proxy
   mv -f -- "$context_pending" "$context_previous"
   trap - EXIT INT TERM HUP
   log "Serving $context tokens with $parallel streams. The previous Qwen4 container is retained."
+}
+
+running_trial_streams() {
+  docker inspect -f '{{json .Config.Cmd}}' "$1" |
+    jq -er 'index("--parallel") as $flag | select($flag != null) | .[$flag + 1]'
+}
+
+test_four_streams() {
+  local image old
+  [[ "$context" == 524288 && "$parallel" == 2 ]] ||
+    die 'The four-stream test requires a 512K two-stream catalog baseline'
+  require_context_change
+  image="$(prepared_image)" || die 'The pinned Qwen4 image is missing'
+  old="$(running_trial_id "$image")"
+  [[ "$(running_trial_streams "$old")" == 2 ]] || die 'The live baseline does not use two streams'
+  check_trial_context
+  start_context_change "$image" "$old" 4
+  check_trial_context
+  smoke
+  python3 -I "$script_dir/qwen4-four-stream-check.py" "$url" "$served_name"
+  trap - EXIT INT TERM HUP
+  restore_context "$context_pending"
 }
 
 activate() {
@@ -525,7 +566,7 @@ case "$command" in
       usage >&2; exit 2
     fi
     ;;
-  prepare|reconfigure|restore-context|smoke|status|restore) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
+  prepare|reconfigure|test-four-streams|restore-context|smoke|status|restore) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
 [[ "$(hostname -s)" == home-spark && "$(uname -m)" == aarch64 ]] || die 'Run on the ARM64 home-spark host'
@@ -534,6 +575,7 @@ case "$command" in
   prepare) prepare ;;
   activate) require_active_root; activate ;;
   reconfigure) require_active_root; reconfigure ;;
+  test-four-streams) require_active_root; test_four_streams ;;
   restore-context)
     require_active_root
     require_qwen4_controller
