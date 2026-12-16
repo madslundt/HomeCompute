@@ -57,7 +57,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("url: http://tilbudstrolden-mcp:8000/mcp", CONFIG)
         self.assertIn("url: https://mcp.dinero.dk", CONFIG)
         server_names = re.findall(r"(?m)^  ([a-zA-Z0-9_-]+):$", CONFIG[CONFIG.index("mcp_servers:"):])
-        self.assertEqual(len(server_names), 10)
+        self.assertEqual(len(server_names), 11)
         self.assertNotIn("homecompute_openclaw", server_names)
         self.assertTrue(all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in server_names))
         self.assertEqual(len(re.findall(r"(?m)^      - (?:[a-z0-9_]+)$", CONFIG[CONFIG.index("  n8n:"):CONFIG.index("  homecompute_hermes:")])), 55)
@@ -84,6 +84,16 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"(?m)^      - homecompute_android_[a-z_]+$", CONFIG[CONFIG.index("  homecompute_openbot_android:"):CONFIG.index("  aula:")])), 10)
         self.assertIn("require_key_mcp_access_defined: true", CONFIG)
         self.assertIn("mcp_disabled_capabilities: [prompts, resources]", CONFIG)
+
+    def test_fjord_has_only_the_four_private_read_tools(self) -> None:
+        fjord = CONFIG.split("  fjord:\n", 1)[1].split("  blender:\n", 1)[0]
+        self.assertIn("url: http://192.168.30.122:18088/mcp/", fjord)
+        self.assertIn("transport: http", fjord)
+        self.assertIn("allow_all_keys: false", fjord)
+        self.assertIn("available_on_public_internet: false", fjord)
+        self.assertIn("access_groups: [fjord-read]", fjord)
+        self.assertIn("allowed_tools: [spending_summary, spending_period, spending_months, find_expenses]", fjord)
+        self.assertNotIn("fjord", CADDY)
 
     def test_openbot_nod_is_outside_shared_and_public_mcp_grants(self) -> None:
         nod = CONFIG.split("  nod:\n", 1)[1].split("  n8n:\n", 1)[0]

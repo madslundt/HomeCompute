@@ -1043,6 +1043,14 @@ mcp_servers:
     description: Read-only Danish retail offer search
     allow_all_keys: false
     access_groups: [offers-read, all-harness-mcps]
+  fjord:
+    url: http://192.168.30.122:18088/mcp/
+    transport: http
+    description: Read-only Fjord household spending and transactions in Danish øre
+    allow_all_keys: false
+    available_on_public_internet: false
+    access_groups: [fjord-read]
+    allowed_tools: [spending_summary, spending_period, spending_months, find_expenses]
   blender:
     url: http://blender-mcp:18096/mcp
     transport: http

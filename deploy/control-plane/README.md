@@ -176,6 +176,18 @@ client network with LiteLLM; the local MCP backends use the separate
 `control-plane/n8n-mcp-token` secret. Existing direct clients stay in place
 until their individual grants and workflows are migrated and verified.
 
+The `fjord` alias connects to the household finance app on Home Core over
+Streamable HTTP. Its four read tools can return merchant names and individual
+transactions. Grant `fjord-read` only to approved keys. Keep it outside the
+keyless LAN catalog. Verify discovery and call `find_expenses` for an empty
+month without logging transaction data. The finance app has its own lifecycle.
+
+To apply only this addition, use the scoped LiteLLM rollout above with
+`apply "$revision" --fjord-mcp`. It checks that the published config differs
+from the deployed config only by the Fjord entry. Use
+`rollback "$revision" --fjord-mcp` to restore the prior mount. A full Core
+release replaces the scoped mount.
+
 The shared `blender` alias renders small CPU previews with a fixed Blender
 script and accepts only primitive scene data. Its read-only container uses
 the same Nixpkgs package as Paseo, accepts requests only from the LiteLLM

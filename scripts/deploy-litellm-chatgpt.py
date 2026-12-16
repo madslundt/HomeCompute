@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply or roll back scoped LiteLLM model changes on Home Core."""
+"""Apply or roll back scoped LiteLLM configuration changes on Home Core."""
 
 import argparse
 import fcntl
@@ -89,6 +89,17 @@ def render_automation_reasoning(baseline, source):
     if current[0] != desired[0].replace(model_info + flag, model_info, 1):
         raise ValueError("Expected reasoning support to be the only automation-moe change")
     return baseline[:current.start()] + desired[0] + baseline[current.end():]
+
+
+def render_fjord(baseline, source):
+    """Only accept the addition of the reviewed Fjord server to the running config."""
+    section = re.compile(r"^  fjord:\n(?:    [^\n]+\n)+", re.M)
+    blocks = section.findall(source)
+    if len(blocks) != 1 or source.count("  fjord:\n") != 1:
+        raise ValueError("Expected one Fjord MCP server")
+    if baseline != source and (section.search(baseline) or source.replace(blocks[0], "") != baseline):
+        raise ValueError("Expected the Fjord MCP server to be the only config change")
+    return source
 
 
 def run(*args, env=None, timeout=30):
@@ -202,7 +213,7 @@ def install_config(path, text):
             temporary.unlink(missing_ok=True)
 
 
-def deploy(action, revision, *, automation_reasoning=False):
+def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False):
     if os.geteuid() != 0 or socket.gethostname() != "home-core":
         raise ValueError("Run as root on home-core")
     with (STATE / "deploy.lock").open("a") as lock:
@@ -218,7 +229,12 @@ def deploy(action, revision, *, automation_reasoning=False):
             raise ValueError("The full-release marker and clean active checkout must agree")
 
         baseline = release / CONFIG
-        directory = "litellm-automation-reasoning" if automation_reasoning else "litellm-chatgpt"
+        if fjord_mcp:
+            directory, render = "litellm-fjord-mcp", render_fjord
+        elif automation_reasoning:
+            directory, render = "litellm-automation-reasoning", render_automation_reasoning
+        else:
+            directory, render = "litellm-chatgpt", render_aliases
         generated = STATE / directory / f"{base_revision}-{revision}.yaml"
         container = inspection()
         current = mounted_source(container)
@@ -230,7 +246,6 @@ def deploy(action, revision, *, automation_reasoning=False):
         desired = baseline
         if action == "apply":
             base_text = baseline.read_text()
-            render = render_automation_reasoning if automation_reasoning else render_aliases
             desired_text = render(base_text, published_config(revision))
             if desired_text != base_text:
                 install_config(generated, desired_text)
@@ -238,7 +253,7 @@ def deploy(action, revision, *, automation_reasoning=False):
         if desired != current:
             checksum = change_config(
                 release, current, desired, container["Image"],
-                reconcile_legacy_key=not automation_reasoning,
+                reconcile_legacy_key=not (automation_reasoning or fjord_mcp),
             )
         print(f"LiteLLM {action} verified on host release {base_revision}")
         print(f"Source revision {revision}; mounted config SHA-256 {checksum}")
@@ -248,13 +263,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("apply", "rollback"))
     parser.add_argument("revision")
-    parser.add_argument("--automation-reasoning", action="store_true",
-                        help="Apply only the automation-moe reasoning capability flag")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--fjord-mcp", action="store_true",
+                       help="Apply only the addition of the Fjord MCP server")
+    scope.add_argument("--automation-reasoning", action="store_true",
+                       help="Apply only the automation-moe reasoning capability flag")
     args = parser.parse_args()
     if not SHA.fullmatch(args.revision):
         parser.error("revision must be a full lowercase Git SHA")
     try:
-        deploy(args.action, args.revision, automation_reasoning=args.automation_reasoning)
+        deploy(args.action, args.revision, automation_reasoning=args.automation_reasoning,
+               fjord_mcp=args.fjord_mcp)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"LiteLLM deployment failed: {error}", file=sys.stderr)
         return 1

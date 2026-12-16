@@ -62,6 +62,16 @@ class ChatGPTConfigTests(unittest.TestCase):
             call("release", "old", "image", reconcile_legacy_key=True),
         ])
 
+    def test_fjord_scope_only_adds_one_server(self):
+        start = SOURCE.index("  fjord:\n")
+        end = SOURCE.index("  blender:\n", start)
+        baseline = SOURCE[:start] + SOURCE[end:]
+        self.assertEqual(DEPLOY.render_fjord(baseline, SOURCE), SOURCE)
+        self.assertEqual(DEPLOY.render_fjord(SOURCE, SOURCE), SOURCE)
+        for candidate in (baseline, SOURCE + "# unrelated change\n", SOURCE + SOURCE[start:end]):
+            with self.assertRaises(ValueError):
+                DEPLOY.render_fjord(baseline, candidate)
+
     def test_reasoning_scope_preserves_the_rest_of_the_running_config(self):
         baseline = FLASH_NEXT_BASELINE.replace("      supports_reasoning: true\n", "", 1)
         expected = FLASH_NEXT_BASELINE
