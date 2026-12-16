@@ -211,8 +211,26 @@ done
 # Existing databases must be guarded before the updated proxy accepts traffic.
 docker exec -i homecompute-control-plane-postgres-1 \
   psql -X -v ON_ERROR_STOP=1 -U postgres -d litellm < "$release/deploy/control-plane/token-usage.sql"
+blender_mcp_rule=(-s 172.28.212.2/32 -d 172.28.212.5/32 -p tcp --dport 18096 -j RETURN)
+if ! iptables -w -C HC-MCP-BACKENDS "${blender_mcp_rule[@]}" 2>/dev/null; then
+  # A configuration switch may update the active oneshot's unit without rerunning its rules.
+  systemctl reload homecompute-automation-network.service
+fi
+iptables -w -C HC-MCP-BACKENDS "${blender_mcp_rule[@]}"
 "${gateway[@]}" up -d --wait --wait-timeout 60 blender-mcp
 "${gateway[@]}" up -d --wait --wait-timeout 180 postgres litellm
+docker exec homecompute-control-plane-litellm-1 python3 -c '
+import json
+import urllib.request
+
+payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+request = urllib.request.Request("http://blender-mcp:18096/mcp", payload,
+                                {"Content-Type": "application/json"})
+with urllib.request.urlopen(request, timeout=5) as response:
+    tools = json.load(response)["result"]["tools"]
+if [tool["name"] for tool in tools] != ["preview_scene"]:
+    raise SystemExit("Unexpected Blender MCP tool catalog")
+'
 # On first installation, LiteLLM creates its tables during the step above.
 docker exec -i homecompute-control-plane-postgres-1 \
   psql -X -v ON_ERROR_STOP=1 -U postgres -d litellm < "$release/deploy/control-plane/token-usage.sql"

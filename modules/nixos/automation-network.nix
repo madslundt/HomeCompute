@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 {
   # Docker publications bypass the host INPUT firewall. Restrict Caddy ingress
   # and n8n egress in DOCKER-USER; editor publications bind only explicit host
@@ -14,6 +14,7 @@
       Type = "oneshot";
       RemainAfterExit = true;
     };
+    reload = config.systemd.services.homecompute-automation-network.script;
     script = ''
       # Install before Docker restores containers, avoiding an egress gap at boot.
       iptables -w -N DOCKER-USER 2>/dev/null || true
