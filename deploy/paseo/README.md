@@ -126,6 +126,24 @@ revision. Its Tasks board and timeline are available to connected clients.
 [The title settings](better-paseo-title-settings.json) disable automatic title
 generation on the first turn and are managed through the release.
 
+## Headless Blender
+
+Blender is on the command path in Paseo's workspace image. Open a workspace
+and choose OpenCode with `local-only` for private inference. Ask the agent
+to write a `bpy` script in the workspace, run Blender, and keep the `.blend`,
+exports and preview images there. Use two threads and a small CPU render
+when iterating on the shared host.
+
+```sh
+blender --background --factory-startup --disable-autoexec --offline-mode \
+  --threads 2 --python-exit-code 1 --python ./scene.py
+```
+
+To verify a release, run the disposable
+[Blender smoke script](../../tests/blender-headless-smoke.py) in a test
+workspace. Replace `./scene.py` with that script and append `-- "$PWD"`
+to save the scene, GLB and 64×64 preview into the test workspace.
+
 ## Deploy or upgrade
 
 Use the clean release checkout at `/srv/homecompute/releases/FULL_SHA` from a

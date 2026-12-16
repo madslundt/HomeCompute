@@ -204,11 +204,13 @@
       iptables -w -A HC-MCP-BACKENDS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
       iptables -w -A HC-MCP-BACKENDS -s 172.28.212.2/32 -d 172.28.212.3/32 -p tcp --dport 7878 -j RETURN
       iptables -w -A HC-MCP-BACKENDS -s 172.28.212.2/32 -d 172.28.212.4/32 -p tcp --dport 8000 -j RETURN
+      iptables -w -A HC-MCP-BACKENDS -s 172.28.212.2/32 -d 172.28.212.5/32 -p tcp --dport 18096 -j RETURN
       iptables -w -A HC-MCP-BACKENDS -j REJECT
       iptables -w -I DOCKER-USER 1 -i br-hc-mcp -j HC-MCP-BACKENDS
       iptables -w -C HC-MCP-BACKENDS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
       iptables -w -C HC-MCP-BACKENDS -s 172.28.212.2/32 -d 172.28.212.3/32 -p tcp --dport 7878 -j RETURN
       iptables -w -C HC-MCP-BACKENDS -s 172.28.212.2/32 -d 172.28.212.4/32 -p tcp --dport 8000 -j RETURN
+      iptables -w -C HC-MCP-BACKENDS -s 172.28.212.2/32 -d 172.28.212.5/32 -p tcp --dport 18096 -j RETURN
       iptables -w -C HC-MCP-BACKENDS -j REJECT
       iptables -w -C DOCKER-USER -i br-hc-mcp -j HC-MCP-BACKENDS
       while iptables -w -C DOCKER-USER -i br-hc-mcp -j REJECT 2>/dev/null; do

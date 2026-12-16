@@ -10,7 +10,7 @@
     "relay": {"enabled": false},
     "mcp": {"enabled": true, "injectIntoAgents": true},
     "browserTools": {"enabled": false},
-    "appendSystemPrompt": "For team or backlog work, read the HomeCompute team skill at /home/paseo/.agents/skills/homecompute-team/SKILL.md. Use the owner-approved project and model privacy boundary."
+    "appendSystemPrompt": "For team or backlog work, read the HomeCompute team skill at /home/paseo/.agents/skills/homecompute-team/SKILL.md. Use the owner-approved project and model privacy boundary. For 3D assets, use the workspace Blender CLI. Run bpy scripts with blender --background --factory-startup --disable-autoexec --offline-mode --threads 2 --python-exit-code 1 --python ./scene.py. Keep scripts and outputs in the active project and start with small CPU previews."
   },
   "agents": {
     "providers": {

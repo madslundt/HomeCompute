@@ -12,7 +12,10 @@ services:
   paseo:
     <<: *isolation
     image: homecompute/paseo:${PASEO_RELEASE:?Select a published HomeCompute release}
-    build: .
+    build:
+      context: .
+      additional_contexts:
+        homecompute_source: ../..
     platform: linux/amd64
     security_opt:
       - no-new-privileges:true

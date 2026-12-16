@@ -1,3 +1,19 @@
+FROM nixos/nix:2.34.1@sha256:1d59121e0c361076b4f23c158d236702f2f045b3b477b51075b81ceb6188d34a AS blender-runtime
+
+# Use the same pinned Blender and dependency closure as the Home Core shell.
+COPY --from=homecompute_source flake.lock /tmp/homecompute-flake.lock
+RUN set -eu; \
+    ref=$(nix --extra-experimental-features 'nix-command flakes' eval --raw --impure --expr \
+        'let lock = (builtins.fromJSON (builtins.readFile /tmp/homecompute-flake.lock)).nodes.nixpkgs.locked; in "github:${lock.owner}/${lock.repo}/${lock.rev}?narHash=${lock.narHash}"'); \
+    blender=$(nix --extra-experimental-features 'nix-command flakes' build --max-jobs 0 --no-link --print-out-paths "$ref#blender"); \
+    mkdir -p /runtime/nix/store /runtime/usr/local/bin; \
+    nix-store --query --requisites "$blender" | while IFS= read -r path; do cp -a "$path" /runtime/nix/store/; done; \
+    ln -s "$blender/bin/blender" /runtime/usr/local/bin/blender
+
+# The MCP backend reuses Blender's closure without Paseo or agent dependencies.
+FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS blender-mcp
+COPY --link --from=blender-runtime /runtime/ /
+
 FROM node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS hermes
 
 # Use the same pinned Hermes source and Python as the managed HomeCompute release.
@@ -66,6 +82,7 @@ RUN set -eux; \
     useradd --uid 12074 --gid 12074 --home-dir /home/paseo --no-create-home --shell /bin/bash homecompute-paseo
 
 COPY --from=hermes /opt/hermes /opt/hermes
+COPY --link --from=blender-runtime /runtime/ /
 RUN ln -s /opt/hermes/python-runtime/bin/python3 /usr/local/bin/python3
 COPY --chmod=0555 hermes-code-review.py /usr/local/bin/hermes-code-review
 COPY --chmod=0555 read-github-backlog.py /usr/local/bin/paseo-github-backlog

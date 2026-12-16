@@ -127,6 +127,16 @@ schedule.
 Remove the Nod bearer header to withdraw access from this connection. Remove
 the `openbot-nod` group from the key when rolling back the source grant.
 
+## Blender previews
+
+The existing HomeCompute MCP connection provides `blender-preview_scene`.
+In a new owner thread, ask the agent to call the tool to render a blue box
+and an orange sphere. It accepts up to 12 boxes, spheres, cylinders or cones
+with optional location, size, rotation and RGB color, and returns a 256×256
+PNG. A vision-capable model and client can inspect the rendered image.
+Use [Paseo's Blender workspace](../paseo/README.md#headless-blender) for
+custom geometry, editable files and exports.
+
 ## Shared LiteLLM MCP connections
 
 OpenBot's MCP list is shared with every agent on its server. The owner has
@@ -169,7 +179,7 @@ logs.
 - `x-mcp-homecompute_openbot_android-authorization: Bearer <OpenBot Android credential>`
 
 Do not reuse one role's bearer as another role. Test before saving; the list
-should include the six shared aliases. Remove the previous OpenClaw header from any existing connection after the retired role is withdrawn. This connection is available to every
+should include the shared aliases, including `blender`. Remove the previous OpenClaw header from any existing connection after the retired role is withdrawn. This connection is available to every
 OpenBot agent, so protect the key and delegated bearers as full household and
 workflow access. Revoke the `openbot-agent` key to withdraw LiteLLM catalog access.
 

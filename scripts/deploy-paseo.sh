@@ -61,6 +61,7 @@ active_compose_source() {
 }
 
 verify_checkout() {
+  "${compose[@]}" exec -T paseo blender --version
   "${compose[@]}" exec -T paseo node -e '
     const assert = require("node:assert/strict");
     (async () => {
@@ -187,6 +188,15 @@ docker run --rm -i --network none --read-only --cap-drop ALL \
   --tmpfs /home/paseo:mode=700,uid=12074,gid=12074,nosuid,nodev \
   --workdir /tmp --entrypoint sh "homecompute/paseo:$revision" \
   -s < "$release/deploy/paseo/verify-browser.sh"
+docker run --rm -i --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --security-opt "seccomp=$state/seccomp.json" \
+  --tmpfs /tmp:mode=1777,nosuid,nodev,size=128m \
+  --env HOME=/tmp --workdir /tmp --entrypoint sh "homecompute/paseo:$revision" \
+  -ec 'cat > smoke.py
+       blender --background --factory-startup --disable-autoexec --offline-mode \
+         --threads 2 --python-exit-code 1 --python ./smoke.py -- /tmp' \
+  < "$release/tests/blender-headless-smoke.py"
 
 gateway_changed=false
 homepage_changed=false

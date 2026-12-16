@@ -171,10 +171,21 @@ send the corresponding bearer credentials as server-specific `x-mcp-<server-alia
 headers alongside a separate LiteLLM key. The shared relay accepts LiteLLM
 requests at `/mcp` from its fixed source address. LiteLLM trusts the relay using the
 read-only Home Core CA certificate. Context7 and n8n share the isolated internal
-client network with LiteLLM; the two local MCP backends remain on the separate
+client network with LiteLLM; the local MCP backends use the separate
 `mcp-backends` network. n8n's instance MCP token is mounted from the SOPS-managed
 `control-plane/n8n-mcp-token` secret. Existing direct clients stay in place
 until their individual grants and workflows are migrated and verified.
+
+The shared `blender` alias renders small CPU previews with a fixed Blender
+script and accepts only primitive scene data. Its read-only container uses
+the same Nixpkgs package as Paseo, accepts requests only from the LiteLLM
+backend address, and discards temporary renders. Verify discovery and one
+PNG render with an enrolled harness key. The keyless LAN catalog should
+continue to list only its approved public tools.
+
+To roll back, first redeploy the previous Core release, then remove the
+retired `blender-mcp` container using the Blender release's Compose file,
+Core env file and `BLENDER_RELEASE` set to the retired SHA.
 
 The [Default LAN public MCP policy](../../docs/adr/045-keyless-lan-public-mcp.md)
 permits only public Context7 and TilbudsTrolden lookups. The release provisions

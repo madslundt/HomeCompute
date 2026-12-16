@@ -1019,6 +1019,13 @@ mcp_servers:
     description: Read-only Danish retail offer search
     allow_all_keys: false
     access_groups: [offers-read, all-harness-mcps]
+  blender:
+    url: http://blender-mcp:18096/mcp
+    transport: http
+    description: CPU preview of a small Blender scene made from JSON primitives
+    allow_all_keys: false
+    access_groups: [all-harness-mcps]
+    allowed_tools: [preview_scene]
   dinero:
     url: https://mcp.dinero.dk
     transport: http

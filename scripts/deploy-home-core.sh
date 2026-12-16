@@ -125,6 +125,7 @@ export PAPERCLIP_GATEWAY_CA_SHA256
 install -d -o 101 -g 101 -m 0700 /srv/state/control-plane/chatgpt-auth
 docker rm --force homecompute-model-manager-model-manager-1 >/dev/null 2>&1 || true
 docker network rm homecompute-model-manager_ssh >/dev/null 2>&1 || true
+export BLENDER_RELEASE="$revision"
 gateway=(docker compose --env-file /etc/homecompute/control-plane.env -f "$release/deploy/control-plane/compose.yaml")
 speech_gateway=(docker compose --profile speech-proxies --env-file /etc/homecompute/control-plane.env -f "$release/deploy/control-plane/compose.yaml")
 [[ -s /run/secrets/automation/inbox-webhook-env ]] || {
@@ -173,6 +174,7 @@ install -m 0644 "$release/deploy/comfyui-control/index.html" /srv/state/control-
 install -d -m 0755 /srv/state/control-plane/caddy-config/video-api
 install -m 0644 "$release/deploy/control-plane/video-api.Caddyfile" /srv/state/control-plane/caddy-config/video-api/Caddyfile
 "${gateway[@]}" pull
+"${gateway[@]}" build blender-mcp
 "${automation[@]}" pull n8n
 "${paperclip[@]}" pull
 "${homepage[@]}" pull
@@ -209,6 +211,7 @@ done
 # Existing databases must be guarded before the updated proxy accepts traffic.
 docker exec -i homecompute-control-plane-postgres-1 \
   psql -X -v ON_ERROR_STOP=1 -U postgres -d litellm < "$release/deploy/control-plane/token-usage.sql"
+"${gateway[@]}" up -d --wait --wait-timeout 60 blender-mcp
 "${gateway[@]}" up -d --wait --wait-timeout 180 postgres litellm
 # On first installation, LiteLLM creates its tables during the step above.
 docker exec -i homecompute-control-plane-postgres-1 \

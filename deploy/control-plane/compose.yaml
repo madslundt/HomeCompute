@@ -165,6 +165,43 @@ services:
       mcp-backends:
         ipv4_address: ${LITELLM_MCP_BACKENDS_IP:?Set LITELLM_MCP_BACKENDS_IP}
 
+  blender-mcp:
+    image: homecompute/blender-mcp:${BLENDER_RELEASE:-validation}
+    pull_policy: never
+    platform: linux/amd64
+    build:
+      context: ../paseo
+      target: blender-mcp
+      additional_contexts:
+        homecompute_source: ../..
+    command: [sh, -ec, "blender --version >/dev/null; exec python3 -B /opt/blender-mcp/server.py"]
+    restart: unless-stopped
+    init: true
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      HOME: /tmp
+      BLENDER_MCP_CLIENT_IP: ${LITELLM_MCP_BACKENDS_IP:?Set LITELLM_MCP_BACKENDS_IP}
+    volumes:
+      - ./blender-mcp.py:/opt/blender-mcp/server.py:ro
+      - ./blender-preview.py:/opt/blender-mcp/blender-preview.py:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,uid=65532,gid=65532,mode=0700
+    cpus: 2.0
+    mem_limit: 1g
+    pids_limit: 128
+    logging: {driver: none}
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18096/health', timeout=3)"]
+      interval: 30s
+      timeout: 4s
+      retries: 4
+    networks:
+      mcp-backends:
+        ipv4_address: 172.28.212.5
+
   automation-backup:
     profiles: [automation-backup]
     image: ${AUTOMATION_BACKUP_IMAGE:?Set AUTOMATION_BACKUP_IMAGE to an immutable amd64 image digest}

@@ -63,7 +63,7 @@ Codex app connectors, or unreviewed external MCP services.
 3. Add the LiteLLM endpoint and only the required role-scoped bearer headers to
    each client through its supported secret/configuration path.
 4. Verify `tools/list` and a harmless read call per backend and harness. Confirm
-   the six shared catalog aliases, the exact ten Android tools, and default-denial of
+   the configured shared catalog aliases, the exact ten Android tools, and default-denial of
    unrelated model-only service keys.
 5. Remove superseded direct MCP registrations only after each gateway client
    passes its authenticated check.

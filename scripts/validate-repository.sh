@@ -424,6 +424,7 @@ python3 "$REPO_ROOT/tests/litellm-routing-integration-test.py"
 python3 "$REPO_ROOT/tests/control-plane-routing-test.py"
 python3 "$REPO_ROOT/tests/deploy-litellm-chatgpt-test.py"
 python3 "$REPO_ROOT/tests/litellm-mcp-gateway-test.py"
+python3 "$REPO_ROOT/tests/blender-mcp-test.py"
 python3 "$REPO_ROOT/tests/token-usage-test.py"
 python3 "$REPO_ROOT/scripts/gb10_model_roster.py" \
   --roster "$REPO_ROOT/config/gb10-model-roster.json"
@@ -810,13 +811,13 @@ control_plane_json="$temporary_root/control-plane.json"
 docker compose --env-file "$control_plane_env" \
   -f "$REPO_ROOT/deploy/control-plane/compose.yaml" config --format json >"$control_plane_json"
 jq -e '
-  ((.services | keys) == ["caddy", "litellm", "postgres"]) and
+  ((.services | keys) == ["blender-mcp", "caddy", "litellm", "postgres"]) and
   all(.services[]; (.privileged // false) == false and (.network_mode // "") != "host") and
   all(.services[]; ((.devices // []) | length) == 0) and
   ([.services[].volumes[]? | select(.type == "bind" and .read_only != true) | .target] | sort) ==
     ["/config", "/data", "/run/homecompute/chatgpt", "/var/lib/postgresql/data"] and
   ([.services[].volumes[]? | select(.type == "bind") | .target] | sort) ==
-    ["/config", "/data", "/docker-entrypoint-initdb.d/10-litellm-role.sh", "/etc/caddy/Caddyfile", "/etc/litellm/config.yaml", "/opt/homecompute/caddy-entrypoint.sh", "/opt/homecompute/homecompute_routing.py", "/opt/homecompute/litellm-entrypoint.sh", "/run/homecompute/chatgpt", "/run/homecompute/home-core-root.crt", "/var/lib/postgresql/data"] and
+    ["/config", "/data", "/docker-entrypoint-initdb.d/10-litellm-role.sh", "/etc/caddy/Caddyfile", "/etc/litellm/config.yaml", "/opt/blender-mcp/blender-preview.py", "/opt/blender-mcp/server.py", "/opt/homecompute/caddy-entrypoint.sh", "/opt/homecompute/homecompute_routing.py", "/opt/homecompute/litellm-entrypoint.sh", "/run/homecompute/chatgpt", "/run/homecompute/home-core-root.crt", "/var/lib/postgresql/data"] and
   (.services.caddy.ports | length == 3) and
   ([.services.caddy.ports[].host_ip] | sort == ["127.0.0.1", "127.0.0.2", "127.0.0.2"]) and
   ([.services.caddy.ports[] | select(.host_ip == "127.0.0.2" and .published == "80" and .target == 8080)] | length == 1) and
@@ -829,6 +830,12 @@ jq -e '
   (.networks["mcp-clients"].internal == true) and
   (.networks["mcp-clients"].driver_opts["com.docker.network.bridge.name"] == "br-hc-mcpcl") and
   (.networks["mcp-backends"].internal == true) and
+  (.services["blender-mcp"] |
+    .ports == null and .read_only and .user == "65532:65532" and .cap_drop == ["ALL"] and
+    .security_opt == ["no-new-privileges:true"] and .logging.driver == "none" and
+    .environment.BLENDER_MCP_CLIENT_IP == "172.28.212.2" and
+    .build.target == "blender-mcp" and .pull_policy == "never" and
+    (.networks | keys == ["mcp-backends"]) and .networks["mcp-backends"].ipv4_address == "172.28.212.5") and
   (.services.caddy.networks["mcp-web"].ipv4_address == "172.28.214.2") and
   (.services.litellm.networks["mcp-web"].ipv4_address == "172.28.214.3") and
   (.services.litellm.networks["mcp-clients"].ipv4_address == "172.28.211.2") and
@@ -983,12 +990,12 @@ jq -e '
 control_plane_speech_json="$temporary_root/control-plane-speech.json"
 docker compose --profile speech-proxies --env-file "$control_plane_env" \
   -f "$REPO_ROOT/deploy/control-plane/compose.yaml" config --format json >"$control_plane_speech_json"
-jq -e '(.services | keys) == ["caddy", "hviske-wyoming-proxy", "litellm", "postgres"]' "$control_plane_speech_json" >/dev/null
+jq -e '(.services | keys) == ["blender-mcp", "caddy", "hviske-wyoming-proxy", "litellm", "postgres"]' "$control_plane_speech_json" >/dev/null
 # Historical Plapre definitions are reachable only with this explicit rollback profile.
 docker compose --profile speech-proxies --profile retired-plapre --env-file "$control_plane_env" \
   -f "$REPO_ROOT/deploy/control-plane/compose.yaml" config --format json >"$control_plane_speech_json"
 jq -e '
-  ((.services | keys) == ["caddy", "hviske-wyoming-proxy", "litellm", "plapre-openai-tts", "plapre-wyoming-proxy", "postgres"]) and
+  ((.services | keys) == ["blender-mcp", "caddy", "hviske-wyoming-proxy", "litellm", "plapre-openai-tts", "plapre-wyoming-proxy", "postgres"]) and
   (.services["plapre-wyoming-proxy"].profiles == ["retired-plapre"]) and
   (.services["hviske-wyoming-proxy"].profiles == ["speech-proxies"]) and
   (.services["plapre-openai-tts"].profiles == ["retired-plapre"]) and

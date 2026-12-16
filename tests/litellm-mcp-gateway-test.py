@@ -57,7 +57,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("url: http://tilbudstrolden-mcp:8000/mcp", CONFIG)
         self.assertIn("url: https://mcp.dinero.dk", CONFIG)
         server_names = re.findall(r"(?m)^  ([a-zA-Z0-9_-]+):$", CONFIG[CONFIG.index("mcp_servers:"):])
-        self.assertEqual(len(server_names), 9)
+        self.assertEqual(len(server_names), 10)
         self.assertNotIn("homecompute_openclaw", server_names)
         self.assertTrue(all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in server_names))
         self.assertEqual(len(re.findall(r"(?m)^      - (?:[a-z0-9_]+)$", CONFIG[CONFIG.index("  n8n:"):CONFIG.index("  homecompute_hermes:")])), 55)
@@ -65,7 +65,12 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
 
     def test_server_registration_is_never_public_and_uses_named_access_groups(self) -> None:
         self.assertIn("allow_all_keys: false", CONFIG)
-        self.assertEqual(CONFIG.count("all-harness-mcps]"), 6)
+        self.assertEqual(CONFIG.count("all-harness-mcps]"), 7)
+        blender = CONFIG.split("  blender:\n", 1)[1].split("  dinero:\n", 1)[0]
+        self.assertIn("url: http://blender-mcp:18096/mcp", blender)
+        self.assertIn("allow_all_keys: false", blender)
+        self.assertIn("access_groups: [all-harness-mcps]", blender)
+        self.assertIn("allowed_tools: [preview_scene]", blender)
         dinero = CONFIG.split("  dinero:", 1)[1]
         self.assertIn("access_groups: [dinero-owner]", dinero)
         self.assertNotIn("all-harness-mcps", dinero)
@@ -162,6 +167,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("172.28.200.3/32", (ROOT / "scripts/setup-native-capabilities.py").read_text())
         self.assertIn("-s 172.28.212.2/32 -d 172.28.212.3/32 -p tcp --dport 7878", NETWORK)
         self.assertIn("-s 172.28.212.2/32 -d 172.28.212.4/32 -p tcp --dport 8000", NETWORK)
+        self.assertIn("-s 172.28.212.2/32 -d 172.28.212.5/32 -p tcp --dport 18096", NETWORK)
         self.assertIn("-j REJECT", NETWORK)
 
     def test_manager_api_is_reachable_only_from_the_n8n_bridge_address(self) -> None:
