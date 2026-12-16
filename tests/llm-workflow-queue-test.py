@@ -173,7 +173,7 @@ class QueueGraphTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'queue'
             manifest = q.stage(path, fixture)
-            self.assertEqual(len(manifest['workflows']), 11)
+            self.assertEqual(len(manifest['workflows']), len(q.WORKFLOW_IDS))
             for row in manifest['workflows']:
                 original_path = path / (row['workflow_id'] + '.original.json')
                 self.assertEqual(original_path.stat().st_mode & 0o777, 0o600)

@@ -35,7 +35,6 @@ GATES = {
     ],
     'RjId1K2BPpv5lAVN': [('Read Battery and Price State', ('Manual Weekly Review', 'Sunday 08:00 Weekly Report', 'Sunday 09:00 Systems Review'), 'homeAssistant')],
     '86FmVCFIF86m8fLx': [('Select LLM Review', ('Validate Analysis Result',), 'code')],
-    'FC7HqrZ9UGsMJKao': [('Get official HN ranking', ('Daily 10:00 Copenhagen',), 'httpRequest')],
     'reK3QQ0NYgxge1CB': [('Get a database page', ('Morning', 'Evening'), 'notion')],
     'Bp4ePUN4mEDzs7g8': [('Check family vacation', ('Daily Aula calendar sync',), 'executeWorkflow')],
 }

@@ -71,4 +71,7 @@ An n8n publication or normal release marker alone does not install them.
 
 Public-input workflows can enroll a dedicated `agent-automation` model key
 through the [managed routing runbook](../deploy/control-plane/agent-routing.md#enroll-a-consumer).
-Private workflows use their existing local routes.
+The Hacker News digest has a separate `hetzner-fallback` credential for its public
+stories and comments. Keep that workflow outside the Spark-only readiness queue so
+LiteLLM can use the fallback when Spark is unavailable. The companion HA-automations
+repository owns the workflow graph. Private workflows use their existing local routes.
