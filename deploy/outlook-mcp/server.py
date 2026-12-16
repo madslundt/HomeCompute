@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import authorize
+import invoice
 from openclaw_outlook import ACCOUNT, Outlook
 
 GATEWAY = "172.28.211.2"
@@ -49,17 +50,17 @@ def call(name, args):
         return {"isError": True, "content": [{"type": "text", "text": "Outlook read refused or unavailable."}]}
 
 
-def dispatch(method, params):
+def dispatch(method, params, *, bank=False):
     if method == "initialize":
         version = params.get("protocolVersion")
         return {"protocolVersion": version if version in VERSIONS else VERSIONS[0],
-                "capabilities": {"tools": {}}, "serverInfo": {"name": "outlook", "version": "1.0"}}
+                "capabilities": {"tools": {}}, "serverInfo": {"name": "bankinvoice" if bank else "outlook", "version": "1.0"}}
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": TOOLS}
+        return {"tools": [invoice.TOOL] if bank else TOOLS}
     if method == "tools/call":
-        return call(params.get("name"), params.get("arguments", {}))
+        return (invoice.call if bank else call)(params.get("name"), params.get("arguments", {}))
     raise LookupError
 
 
@@ -86,12 +87,14 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(405 if self.path == "/mcp" else 404)
 
     def do_POST(self):
-        if self.path != "/mcp" or self.headers.get("Host") != "outlook-mcp:18097":
+        bank = self.path == "/mcp/invoice"
+        if self.path not in ("/mcp", "/mcp/invoice") or self.headers.get("Host") != "outlook-mcp:18097":
             return self.reply(404)
         if self.client_address[0] != GATEWAY or "Origin" in self.headers:
             return self.reply(403)
         auth = self.headers.get_all("Authorization", [])
-        if len(auth) != 1 or not auth[0].isascii() or not hmac.compare_digest(auth[0], self.server.bearer):
+        bearer = self.server.invoice_bearer if bank else self.server.bearer
+        if len(auth) != 1 or not auth[0].isascii() or not hmac.compare_digest(auth[0], bearer):
             return self.reply(401)
         lengths = self.headers.get_all("Content-Length", [])
         if ("Transfer-Encoding" in self.headers or len(lengths) != 1
@@ -111,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400)
         response = {"jsonrpc": "2.0", "id": request["id"]}
         try:
-            response["result"] = dispatch(request["method"], request.get("params", {}))
+            response["result"] = dispatch(request["method"], request.get("params", {}), bank=bank)
         except LookupError:
             response["error"] = {"code": -32601, "message": "Method or tool unavailable"}
         self.reply(200, response)
@@ -119,8 +122,10 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     token = Path("/run/outlook/bearer").read_text().strip()
-    if not re.fullmatch("[a-f0-9]{64}", token):
+    restricted = Path("/run/outlook/invoice-bearer").read_text().strip()
+    if restricted == token or not all(re.fullmatch("[a-f0-9]{64}", value) for value in (token, restricted)):
         raise SystemExit("Invalid relay configuration")
     with ThreadingHTTPServer(("0.0.0.0", 18097), Handler) as server:
         server.bearer = "Bearer " + token
+        server.invoice_bearer = "Bearer " + restricted
         server.serve_forever()

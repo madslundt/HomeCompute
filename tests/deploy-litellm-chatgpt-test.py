@@ -71,17 +71,27 @@ class ChatGPTConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 DEPLOY.render_fjord_access(READ_ONLY, candidate)
 
-    def test_outlook_scope_preserves_existing_fjord_and_rejects_wider_grants(self):
-        entry = SOURCE[SOURCE.index("  outlook:\n"):SOURCE.index("  dinero:\n")]
+    def test_invoice_addition_does_not_change_any_existing_grant(self):
+        entry = SOURCE[SOURCE.index("  bankinvoice:\n"):SOURCE.index("  dinero:\n")]
         prior = SOURCE.replace(entry, "")
+        self.assertEqual(DEPLOY.render_invoice(prior, SOURCE), SOURCE)
+        for candidate in (SOURCE + entry, SOURCE.replace("bank-invoice-routine", "all-harness-mcps"),
+                          SOURCE.replace("outlook-owner", "other"), SOURCE.replace("[sync]", "[sync, search]")):
+            with self.assertRaises(ValueError):
+                DEPLOY.render_invoice(prior, candidate)
+
+    def test_outlook_scope_preserves_existing_fjord_and_rejects_wider_grants(self):
+        source = SOURCE[:SOURCE.index("  bankinvoice:\n")] + SOURCE[SOURCE.index("  dinero:\n"):]
+        entry = source[source.index("  outlook:\n"):source.index("  dinero:\n")]
+        prior = source.replace(entry, "")
         base = prior[:prior.index("  fjord:\n")] + prior[prior.index("  blender:\n"):]
         DEPLOY.verify_fjord_prior(base, prior)
         for bad in (prior + "# unrelated", prior.replace("openbot-fjord", "all-harness-mcps")):
             with self.assertRaises(ValueError):
                 DEPLOY.verify_fjord_prior(base, bad)
-        self.assertEqual(DEPLOY.render_outlook(prior, SOURCE), SOURCE)
-        for candidate in (prior, SOURCE + entry, SOURCE.replace("fjord-read", "other"),
-                          SOURCE.replace("[outlook-owner]", "[outlook-owner, all-harness-mcps]")):
+        self.assertEqual(DEPLOY.render_outlook(prior, source), source)
+        for candidate in (prior, source + entry, source.replace("fjord-read", "other"),
+                          source.replace("[outlook-owner]", "[outlook-owner, all-harness-mcps]")):
             with self.assertRaises(ValueError):
                 DEPLOY.render_outlook(prior, candidate)
 

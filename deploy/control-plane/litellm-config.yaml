@@ -1075,6 +1075,15 @@ mcp_servers:
     available_on_public_internet: false
     access_groups: [outlook-owner]
     allowed_tools: [status, inbox, search, thread]
+  bankinvoice:
+    url: http://outlook-mcp:18097/mcp/invoice
+    transport: http
+    auth_type: oauth_delegate
+    description: Transfer the current Bank Norwegian invoice to Fjord without returning mail or documents
+    allow_all_keys: false
+    available_on_public_internet: false
+    access_groups: [bank-invoice-routine]
+    allowed_tools: [sync]
   dinero:
     url: https://mcp.dinero.dk
     transport: http

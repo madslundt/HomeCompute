@@ -1,98 +1,89 @@
-"""Small file-to-MCP client for the owner OpenBot routine. No scheduling or email access."""
-
-import base64
+"""Owner routine client. No mailbox, PDF, browser or direct statement credentials."""
+from datetime import datetime
 import fcntl
 import json
 import os
-import stat
-import sys
-from datetime import date, datetime
 from pathlib import Path
-from urllib.request import Request, urlopen
+import re
+import sys
+import urllib.error
+import urllib.request
 from zoneinfo import ZoneInfo
 
-
 ROOT = Path(__file__).resolve().parent
-KEY = Path.home() / ".config/fjord/import.key"
+KEY = Path.home() / ".config/fjord/invoice.key"
 URL = "https://llm.home.arpa/mcp"
 
 
-def gateway(method, params):
-    request = Request(URL, data=json.dumps({
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def gateway(method, params, *, omit_relay=False):
+    key, token = KEY.read_text().splitlines()
+    if not re.fullmatch("sk-[A-Za-z0-9_-]+", key) or not re.fullmatch("[a-f0-9]{64}", token):
+        raise ValueError
+    headers = {"x-litellm-api-key": "Bearer " + key,
+               "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if method != "tools/list":
+        headers["x-mcp-servers"] = "bankinvoice"
+    if not omit_relay:
+        headers["x-mcp-bankinvoice-authorization"] = "Bearer " + token
+    request = urllib.request.Request(URL, data=json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
-    }).encode(), headers={
-        "x-litellm-api-key": "Bearer " + KEY.read_text().strip(),
-        "x-mcp-servers": "fjordimport",
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-    })
-    with urlopen(request, timeout=100) as response:
-        if response.headers.get_content_type() == "text/event-stream":
-            for line in response:
-                if line.startswith(b"data:"):
-                    reply = json.loads(line[5:])
-                    if reply.get("id") == 1:
-                        break
-            else:
-                raise ValueError("Missing MCP response")
-        else:
-            reply = json.load(response)
-    if "error" in reply or reply.get("result", {}).get("isError"):
-        raise ValueError("Gateway rejected request")
+    }).encode(), headers=headers)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open(request, timeout=150) as response:
+        raw = response.read(65537)
+    if len(raw) > 65536:
+        raise ValueError
+    reply = json.loads(next((line[5:] for line in raw.splitlines() if line.startswith(b"data:")), raw))
+    if reply.get("id") != 1 or "error" in reply or reply.get("result", {}).get("isError"):
+        raise PermissionError
     return reply["result"]
-
-
-def submit(tool, content, day):
-    result = gateway("tools/call", {
-        "name": "fjordimport-" + tool + "_statement",
-        "arguments": {"filename": "invoice.pdf", "content_base64": content},
-    })
-    report = result.get("structuredContent") or json.loads(result["content"][0]["text"])
-    end = date.fromisoformat(report["end"])
-    if (report["source"] != "Bank Norwegian" or end.replace(day=1) != day.replace(day=1)
-            or end > day or report["added"] + report["duplicates"] < 1):
-        raise ValueError("Unexpected statement")
-    return report["added"]
 
 
 def run(action, day):
     if action == "verify":
-        names = {t["name"] for t in gateway("tools/list", {})["tools"]}
-        if names != {"fjordimport-preview_statement", "fjordimport-import_statement"}:
-            raise ValueError("Unexpected tool list")
+        names = [t["name"] for t in gateway("tools/list", {})["tools"]]
+        if names != ["bankinvoice-sync"]:
+            raise ValueError
+        # Exercise the actual tool boundary without a relay token. Duplicate-only
+        # prevents new rows even if the gateway is accidentally misconfigured.
+        try:
+            gateway("tools/call", {"name": "bankinvoice-sync", "arguments": {"duplicate_only": True}},
+                    omit_relay=True)
+        except PermissionError:
+            pass
+        except urllib.error.HTTPError as error:
+            if error.code not in (401, 403, 404):
+                raise
+        else:
+            raise ValueError
         return "VERIFIED"
-    month = day.strftime("%Y-%m")
-    done = ROOT / (month + ".done")
+    if action not in ("sync", "duplicate-test"):
+        raise ValueError
+    done = ROOT / (day.strftime("%Y-%m") + ".done")
     if done.exists() or not 16 <= day.day <= 20:
         return "SKIP"
-    path = ROOT / (month + ".pdf")
-    if action == "status":
-        if path.exists():
-            return "STAGED " + str(path)
-        return f"FETCH {path}\nSender: creditinvoice@banknorwegian.dk"
-    if action != "upload":
-        raise ValueError("Unknown action")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError("Invalid attachment path")
-        pdf = stream.read(12_000_001)
-    if not pdf.startswith(b"%PDF-") or len(pdf) > 12_000_000:
-        raise ValueError("Invalid PDF")
-    content = base64.b64encode(pdf).decode("ascii")
-    submit("preview", content, day)
-    added = submit("import", content, day)
-    done.touch(mode=0o600)
-    path.unlink()
-    return "IMPORTED" if added else "ALREADY_IMPORTED"
+    check = action == "duplicate-test"
+    params = {"name": "bankinvoice-sync", "arguments": {"duplicate_only": check}}
+    result = gateway("tools/call", params)
+    outcome = result["content"][0]["text"]
+    if outcome == "MISSING" and not check:
+        return "RETRY" if day.day < 20 else "MISSING"
+    if outcome not in ("IMPORTED", "ALREADY_IMPORTED") or (check and outcome != "ALREADY_IMPORTED"):
+        raise ValueError
+    done.touch(mode=0o600, exist_ok=False)
+    return outcome
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    with (ROOT / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
+    try:
+        with (ROOT / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
             print(run(sys.argv[1], datetime.now(ZoneInfo("Europe/Copenhagen")).date()))
-        except (OSError, KeyError, ValueError, IndexError, TypeError) as exc:
-            sys.exit("Fjord check failed: " + type(exc).__name__)
+    except Exception:
+        sys.exit("Fjord invoice check failed. Review the private transfer service.")

@@ -1104,7 +1104,7 @@ docker compose -f "$REPO_ROOT/deploy/outlook-mcp/compose.yaml" config --format j
       .ports == null and .network_mode == null and .cap_add == null and
       .mem_limit != null and .cpus > 0 and .pids_limit > 0 and
       (.networks | keys == ["mcp-clients","outbound"]) and
-      (.volumes | length == 5 and all(.[];
+      (.volumes | length == 6 and all(.[];
         .type == "bind" and (if .target == "/var/lib/homecompute-openclaw/config"
         then .source == "/srv/state/outlook-mcp/oauth"
         elif .target == "/run/outlook"

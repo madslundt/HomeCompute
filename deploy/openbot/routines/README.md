@@ -44,29 +44,33 @@ for the notification behavior.
 
 ## Monthly Bank Norwegian invoice
 
-The owner server's Hermes routine uses Local scripts and the signed-in Outlook
-browser. It checks at 18:00 Copenhagen time on the 16th through 20th. The
-workspace helper checks a monthly receipt before any mailbox work. It calls
-the two [private gateway tools](../../control-plane/README.md) over HTTPS.
-PDF bytes stay out of chat. A successful import or confirmed duplicate creates
-a receipt and deletes the working file. Failed uploads retain the staged file
-for the next attempt. Check the owner chat on failure, especially for browser
-sign-in or a rejected statement. Review and remove a rejected staged PDF before
-attempting a replacement. No OS scheduler is required.
+The owner server's native Hermes routine runs at 18:00 Europe/Copenhagen on
+days 16–20. It runs the tracked `fjord.py` helper as `./fjord/invoice.py sync`.
+A locked monthly receipt skips all remote work after success. Missing mail
+retries quietly until the 20th, when Hermes reports failure. A rejected
+statement or failed request leaves no receipt and requires review. Only an
+import or confirmed duplicate creates the receipt. No OS scheduler is used.
 
-After the scoped gateway rollout and owner grant, use a clean published checkout.
-Run `python3 scripts/setup-openbot-fjord.py --provision-key --paused` once.
-This creates a dedicated virtual key with only the import group and stores it in
-the owner container's private persistent configuration. The server shares a Unix
-identity, so only trusted agents should run there. Omit `--provision-key` for
-subsequent updates. The installer reconciles only the named routine via the
-authenticated Local scripts interface, verifies discovery and reads back the
-saved instruction and schedule.
+Deploy the [private invoice service](../../outlook-mcp/README.md#bank-norwegian-transfer)
+first. From a clean published checkout with Git history, run these commands
+during the scheduled date window for a month already imported.
 
-On an eligible date run `python3 scripts/setup-openbot-fjord.py --test-at HH:MM`
-with an upcoming local time. Verify the browser download, preview and import,
-PDF removal and monthly receipt. Schedule another test to confirm the quiet
-skip, then run `python3 scripts/setup-openbot-fjord.py` to restore the normal
-time. Only then retire any prior timer. To roll back, run with `--paused`,
-restore the prior timer if required, and revoke the dedicated
-`openbot-fjord-routine` key when no longer used.
+```bash
+python3 scripts/setup-openbot-fjord.py qualify
+python3 scripts/setup-openbot-fjord.py apply
+```
+
+The installer checks the existing browser routine, reads the dedicated
+credentials over SSH and installs them privately in the owner container at
+`~/.config/fjord/invoice.key`. Keep that container restricted to trusted agents
+because they share a Unix identity. Qualification checks tool discovery and
+denial without the relay credential. It uses a temporary receipt directory,
+requires a duplicate-only preview before import and verifies a repeat skips.
+Apply repeats qualification before updating the existing Local scripts
+instruction in place. The original browser helper, its key, the live receipts
+and the native schedule remain in place. Never remove a live receipt to test.
+
+Run `python3 scripts/setup-openbot-fjord.py rollback` to restore the browser
+instruction from `1a920de8588cb48730db87c27b23c8463a01d560`. That revision
+also contains the original installer for rebuilding the browser prerequisite.
+Review browser sign-in before relying on the fallback.

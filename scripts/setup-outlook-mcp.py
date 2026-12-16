@@ -35,7 +35,11 @@ def prepare():
     directory(STATE, 0)
     directory(STATE / "oauth", UID)
     directory(STATE / "relay", UID)
-    token = STATE / "relay/bearer"
+    for name in ("bearer", "invoice-bearer"):
+        prepare_bearer(STATE / "relay" / name)
+
+
+def prepare_bearer(token):
     if not token.exists():
         with token.open("x") as output:
             output.write(secrets.token_hex(32) + "\n")
@@ -46,9 +50,30 @@ def prepare():
         raise ValueError("Unexpected relay credential")
 
 
+def invoice_keys(keys):
+    for server, tools, alias in (
+        ("bankinvoice", ["sync"], "openbot-bank-invoice"),
+        ("fjordimport", ["preview_statement", "import_statement"], "outlook-fjord-transfer"),
+    ):
+        keys["provision_mcp_key"](STATE / (server + ".key"), alias, {
+            "mcp_servers": [server], "mcp_tool_permissions": {server: tools}})
+    # The backend sees only the import key. The OpenBot credential stays outside its mount.
+    target = STATE / "relay/fjord.key"
+    key = keys["read_key"](STATE / "fjordimport.key")
+    if not target.exists():
+        with target.open("x") as output:
+            output.write(key + "\n")
+            os.fchown(output.fileno(), UID, UID)
+    info = target.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != UID or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o600 or target.read_text().strip() != key):
+        raise ValueError("Check private Fjord credential")
+    print("Verified isolated invoice and import keys")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["install", "key"])
+    parser.add_argument("action", choices=["install", "key", "invoice-keys"])
     args = parser.parse_args()
     if os.geteuid() or socket.gethostname() != "home-core":
         parser.error("Run as root on home-core")
@@ -68,6 +93,9 @@ def main():
         else:
             directory(STATE, 0)
             keys = runpy.run_path(str(ROOT / "scripts/setup-lan-catalog-key.py"))
+            if args.action == "invoice-keys":
+                invoice_keys(keys)
+                return
             keys["provision_mcp_key"](STATE / "owner.key", "outlook-owner", POLICY)
             print("Verified dedicated Outlook MCP credential")
 

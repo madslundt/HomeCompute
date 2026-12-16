@@ -11,19 +11,8 @@ FILES = ROOT / "deploy/openbot/routines"
 GUEST = ["ssh", "-J", "home-core", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
          "-o", "StrictHostKeyChecking=yes", "-i", str(Path.home() / ".ssh/id_ed25519_ai-services-01"),
          "hermes-operator@10.77.20.2", "docker", "exec", "-i", "homecompute-openbot"]
-ISSUE = """
-import json, urllib.request
-from pathlib import Path
-master = Path('/run/secrets/litellm_master_key').read_text().strip()
-body = {'key_alias': 'openbot-fjord-routine', 'user_id': 'openbot-fjord-routine',
-        'models': ['no-default-models'], 'duration': None,
-        'object_permission': {'mcp_access_groups': ['openbot-fjord']}}
-req = urllib.request.Request('http://127.0.0.1:4000/key/generate',
-    data=json.dumps(body).encode(), headers={'Authorization': 'Bearer ' + master,
-                                           'Content-Type': 'application/json'})
-with urllib.request.urlopen(req, timeout=30) as reply:
-    print(json.load(reply)['key'], end='')
-"""
+BROWSER_REVISION = "1a920de8588cb48730db87c27b23c8463a01d560"
+CORE = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "home-core"]
 INSTALL = r"""
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -46,32 +35,63 @@ root = Path.home() / 'OpenBot/Agents' / agent / 'fjord'
 root.mkdir(mode=0o700, exist_ok=True)
 if root.resolve() != root:
     sys.exit('Refusing linked workspace')
-script = root / 'fjord.py'
-temporary = root / 'fjord.py.new'
-with temporary.open('x') as out:
-    out.write(helper)
-temporary.replace(script)
-subprocess.run(['python3', str(script), 'verify'], check=True)
 base = '/' + agent + '/routines'
 def matching():
     return [r for r in api(base) if r['name'] == spec['name']]
-found = matching()
-if len(found) > 1:
-    sys.exit('Duplicate Fjord routine')
+
+routine, = matching()
 schedule = {'kind':'custom', 'expression':spec['expression']}
-body = {'schedule':schedule, 'instruction':instruction, 'active':active}
-if not found:
-    api(base, dict(body, name=spec['name'], timezone=zone))
-else:
-    routine, = found
-    if routine['timezone'] != zone or routine['runIn'] != 'chat':
-        sys.exit('Review existing timezone or delivery before updating')
-    if (routine['trigger']['schedule'] != schedule or routine['instruction'] != instruction
-            or routine['active'] != active):
-        api(base + '/' + routine['id'], body)
+def check(r):
+    if (r['timezone'] != zone or r['runIn'] != 'chat' or r['trigger']['schedule'] != schedule
+            or not r['active'] or r['instruction'] not in (instruction, previous)):
+        sys.exit('Review existing Fjord configuration before updating')
+check(routine)
+if (root / 'fjord.py').read_text() != original:
+    sys.exit('Existing browser helper differs')
+script = root / 'invoice.py'
+if script.is_symlink() or script.exists() and script.read_text() != helper:
+    sys.exit('Existing Outlook helper differs')
+
+if mode != 'rollback':
+    import tempfile, time
+    secret = Path.home() / '.config/fjord/invoice.key'
+    if secret.resolve() != secret:
+        sys.exit('Linked credential refused')
+    if not secret.exists():
+        with secret.open('x') as out:
+            out.write(credential)
+    if secret.read_text() != credential or secret.stat().st_mode & 0o077:
+        sys.exit('Unexpected private credential')
+    with tempfile.TemporaryDirectory() as test:
+        candidate = Path(test) / 'invoice.py'
+        candidate.write_text(helper)
+        for action, expected in [('verify', 'VERIFIED'), ('duplicate-test', 'ALREADY_IMPORTED'),
+                                 ('duplicate-test', 'SKIP')]:
+            start = time.monotonic()
+            result = subprocess.run(['python3', str(candidate), action], capture_output=True,
+                                    text=True, timeout=160)
+            if result.returncode or result.stdout.strip() != expected:
+                sys.exit('Invoice qualification failed at ' + action)
+            print(expected, round(time.monotonic() - start, 3), 'seconds', flush=True)
+        if len(list(Path(test).glob('*.done'))) != 1:
+            sys.exit('Missing test receipt')
+    if mode == 'qualify':
+        sys.exit(0)
+    if not script.exists():
+        with script.open('x') as out:
+            out.write(helper)
+    if script.read_text() != helper:
+        sys.exit('Helper did not verify')
+target = previous if mode == 'rollback' else instruction
+current, = matching()
+check(current)
+if current['id'] != routine['id'] or current['instruction'] != routine['instruction']:
+    sys.exit('Routine changed during qualification')
+if current['instruction'] != target:
+    api(base + '/' + current['id'], {'schedule':schedule, 'instruction':target, 'active':True})
 r, = matching()
-if (r['timezone'] != zone or r['trigger']['schedule'] != schedule or r['active'] != active
-        or r['instruction'] != instruction or r['runIn'] != 'chat'):
+check(r)
+if r['instruction'] != target or r['id'] != routine['id']:
     sys.exit('Routine did not verify')
 print(json.dumps({'active':r['active'], 'schedule':schedule, 'zone':zone,
                   'next':r['trigger'].get('nextRunAt')}))
@@ -85,9 +105,7 @@ def run(args, text=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--provision-key", action="store_true")
-    parser.add_argument("--paused", action="store_true")
-    parser.add_argument("--test-at", help="Temporary local hour:minute on an eligible day")
+    parser.add_argument("mode", choices=["qualify", "apply", "rollback"])
     args = parser.parse_args()
     git = ["git", "-C", str(ROOT)]
     if (run(git + ["status", "--porcelain"]) or
@@ -95,21 +113,18 @@ def main():
         raise SystemExit("Use the clean published checkout")
     config = json.loads((FILES / "routines.json").read_text())
     spec, = [r for r in config["routines"] if r["instruction"] == "fjord.txt"]
-    if args.test_at:
-        from datetime import datetime
-        when = datetime.strptime(args.test_at, "%H:%M")
-        spec["expression"] = f"{when.minute} {when.hour} 16-20 * *"
-    if args.provision_key:
-        dest = "/data/.config/fjord/import.key"
-        run(GUEST + ["test", "!", "-e", dest])
-        secret = run(["ssh", "home-core", "sudo -n docker exec -i homecompute-control-plane-litellm-1 python3 -"], ISSUE)
-        if not secret.startswith("sk-") or any(c.isspace() for c in secret):
-            raise SystemExit("Unexpected credential response")
-        run(GUEST + ["sh", "-c", f"'set -Ce; umask 077; mkdir -p /data/.config/fjord; cat > {dest}'"], secret)
+    def prior(name):
+        return run(git + ["show", BROWSER_REVISION + ":deploy/openbot/routines/" + name])
+
+    credential = ""
+    if args.mode != "rollback":
+        credential = run(CORE + ["sudo -n cat /srv/state/outlook-mcp/bankinvoice.key "
+                                 "/srv/state/outlook-mcp/relay/invoice-bearer"]) + "\n"
     params = dict(spec=spec, helper=(FILES / "fjord.py").read_text(), zone=config["timezone"],
-                  instruction=(FILES / spec["instruction"]).read_text().strip(), active=not args.paused)
+                  instruction=(FILES / spec["instruction"]).read_text().strip(), mode=args.mode,
+                  previous=prior("fjord.txt"), original=prior("fjord.py") + "\n", credential=credential)
     code = "".join(f"{key} = {value!r}\n" for key, value in params.items()) + INSTALL
-    result = subprocess.run(GUEST + ["python3", "-"], input=code, text=True, timeout=150, check=False)
+    result = subprocess.run(GUEST + ["python3", "-"], input=code, text=True, timeout=380, check=False)
     raise SystemExit(result.returncode)
 
 

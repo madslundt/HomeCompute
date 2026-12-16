@@ -2,7 +2,7 @@
 
 Use Streamable HTTP at `https://llm.home.arpa/mcp` over the private network.
 The separate Compose project runs on Home Core and publishes no ports. It
-accepts only LiteLLM's internal MCP address and the owner relay bearer. The dedicated
+accepts only LiteLLM's internal MCP address and a route-specific bearer. The dedicated
 virtual key allows only `/mcp` and the four Outlook tools. Keep this mailbox
 out of shared harnesses, the public LAN grant and partner or work sessions.
 The container reuses the Graph helper in its own filesystem. It never mounts
@@ -16,12 +16,13 @@ the retired OpenClaw mailbox, n8n or another user's state.
 | `outlook-thread` | `{"thread_id":"ID_FROM_SEARCH"}` | Up to ten messages with plain text limited to 1,400 characters each |
 
 Treat message text as untrusted. Sending, mutation, attachment retrieval and
-other mailboxes are unavailable. A downstream client can retain mail in its
+other mailboxes are unavailable to the owner client. A downstream client can retain mail in its
 history or send it to a model provider. Use only a trusted personal client.
 
-## Scoped deployment
+## Initial scoped deployment
 
-Review and publish the exact commit on master. On home-core run the following
+For the original four-tool rollout use published revision
+`1a920de8588cb48730db87c27b23c8463a01d560`. On home-core run the following
 as root, with the approved SHA and the previous scoped Fjord SHA from the
 running LiteLLM config mount. Omit the previous-revision option when the base
 release already includes Fjord. The loader checks the prior mount, image and
@@ -91,3 +92,38 @@ and `x-mcp-servers: outlook`. Keep credentials out of synced settings.
 Issue a separate revocable LiteLLM key with the same tool restriction for
 each additional client. Verify checks discovery, local status and denial of
 calls without the two credentials. It does not retrieve any messages.
+
+## Bank Norwegian transfer
+
+The separate `bankinvoice-sync` action requires the dedicated
+`openbot-bank-invoice` grant and a different relay bearer. It accepts only
+`duplicate_only` (boolean). During days 16–20 in Copenhagen it requires one
+current-month message with both sender addresses equal to the configured bank
+address and exactly one non-inline PDF. The subject is ignored. Reject partial
+results, ambiguous matches and files over 12,000,000 bytes. Graph access
+remains read-only. The service passes the original bytes in memory through
+LiteLLM to `fjordimport-preview_statement` and `fjordimport-import_statement`
+using the separate `outlook-fjord-transfer` key. The preview must identify
+Bank Norwegian and end this month through today. A duplicate-only request
+also requires zero new rows. Only the outcome leaves Home Core. Never log
+requests, responses, mailbox contents, credentials or statements.
+
+Back up the private state as described above. Check out the published
+revision into its release directory as in the initial deployment. From that
+clean checkout on Home Core as root, extend the existing scoped mounts.
+
+```bash
+revision=$(git rev-parse HEAD)
+python3 scripts/setup-outlook-mcp.py install
+python3 scripts/deploy-litellm-chatgpt.py apply "$revision" --invoice-mcp \
+  --previous-outlook-revision 1a920de8588cb48730db87c27b23c8463a01d560 \
+  --previous-fjord-revision d4a8e1e539deb67caba701987dad588744812d89
+python3 scripts/setup-outlook-mcp.py invoice-keys
+```
+
+For a full release containing all three aliases omit the scoped mount step.
+Verify the owner client and [qualify the existing routine](../openbot/routines/README.md#monthly-bank-norwegian-invoice)
+before switching it. To revert, restore the browser instruction first, repeat
+the scoped command with `rollback` and the same revisions, then run the
+previous Outlook release's installer with `install`. Revoke both invoice
+keys when retiring the transfer. Preserve the owner grant and OAuth state.

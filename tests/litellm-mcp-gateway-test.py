@@ -57,7 +57,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("url: http://tilbudstrolden-mcp:8000/mcp", CONFIG)
         self.assertIn("url: https://mcp.dinero.dk", CONFIG)
         server_names = re.findall(r"(?m)^  ([a-zA-Z0-9_-]+):$", CONFIG[CONFIG.index("mcp_servers:"):])
-        self.assertEqual(len(server_names), 13)
+        self.assertEqual(len(server_names), 14)
         self.assertNotIn("homecompute_openclaw", server_names)
         self.assertTrue(all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in server_names))
         self.assertEqual(len(re.findall(r"(?m)^      - (?:[a-z0-9_]+)$", CONFIG[CONFIG.index("  n8n:"):CONFIG.index("  homecompute_hermes:")])), 55)
@@ -86,7 +86,14 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("mcp_disabled_capabilities: [prompts, resources]", CONFIG)
 
     def test_outlook_is_private_and_requires_the_owner_relay_bearer(self):
-        outlook = CONFIG.split("  outlook:\n", 1)[1].split("  dinero:\n", 1)[0]
+        outlook, invoice = CONFIG.split("  outlook:\n", 1)[1].split("  dinero:\n", 1)[0].split("  bankinvoice:\n")
+        self.assertIn("url: http://outlook-mcp:18097/mcp/invoice", invoice)
+        self.assertIn("access_groups: [bank-invoice-routine]", invoice)
+        self.assertIn("allowed_tools: [sync]", invoice)
+        self.assertIn("auth_type: oauth_delegate", invoice)
+        self.assertIn("allow_all_keys: false", invoice)
+        self.assertNotIn("all-harness-mcps", invoice)
+        self.assertNotIn("bankinvoice", CADDY)
         self.assertIn("url: http://outlook-mcp:18097/mcp", outlook)
         self.assertIn("auth_type: oauth_delegate", outlook)
         self.assertIn("allow_all_keys: false", outlook)

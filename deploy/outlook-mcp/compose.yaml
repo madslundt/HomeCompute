@@ -13,6 +13,7 @@ services:
     mem_limit: 128m
     pids_limit: 32
     volumes:
+      - ./invoice.py:/app/invoice.py:ro
       - ./server.py:/app/server.py:ro
       - ../../scripts/openclaw_outlook.py:/app/openclaw_outlook.py:ro
       - ../../scripts/setup-openclaw-outlook.py:/app/authorize.py:ro

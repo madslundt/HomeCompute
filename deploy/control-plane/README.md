@@ -181,6 +181,12 @@ mailbox. Require both the dedicated LiteLLM grant and the Outlook relay bearer.
 Keep it outside `all-harness-mcps` and the public LAN tools. Microsoft sign-in
 and tokens stay with the isolated backend.
 
+The separate `bankinvoice` alias exposes only `bankinvoice-sync` to a dedicated
+owner routine key with its own relay credential. Keep both Outlook aliases
+out of shared OpenBot, harness, partner and public grants. Home Core uses a
+separate two-tool Fjord import key for this transfer. Follow the
+[scoped rollout](../outlook-mcp/README.md#bank-norwegian-transfer).
+
 The `fjord` alias connects to the household finance app on Home Core over
 Streamable HTTP. Its four read tools can return merchant names and individual
 transactions. Enrolled harnesses receive these tools through `all-harness-mcps`,
