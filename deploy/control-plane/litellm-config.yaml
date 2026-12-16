@@ -909,6 +909,9 @@ router_settings:
   allowed_fails: 1
   cooldown_time: 5
 
+environment_variables:
+  PROXY_BASE_URL: https://llm.home.arpa
+
 # Keep the MCP catalog in the reviewed release. Access grants remain in
 # LiteLLM's database and are assigned to each virtual key or team in the UI.
 mcp_servers:
@@ -918,6 +921,17 @@ mcp_servers:
     description: Public library documentation lookup from Context7
     allow_all_keys: false
     access_groups: [docs-public, all-harness-mcps]
+  goma:
+    url: https://mcp.goma.gg/mcp/konto
+    transport: http
+    auth_type: oauth2
+    oauth2_flow: authorization_code
+    issuer: https://huossryriofxgfiykcme.supabase.co/auth/v1
+    scopes: [email]
+    description: Danish grocery prices, offers, recipes and personal Goma account tools
+    allow_all_keys: false
+    available_on_public_internet: false
+    access_groups: [goma-account]
   nod:
     url: https://homecompute-capabilities.home.arpa:19445/mcp/openbot-nod
     transport: http

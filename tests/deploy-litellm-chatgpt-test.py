@@ -71,6 +71,16 @@ class ChatGPTConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 DEPLOY.render_fjord_access(READ_ONLY, candidate)
 
+    def test_goma_preserves_other_servers_and_rejects_unrelated_edits(self):
+        prior = SOURCE[:SOURCE.index("  goma:\n")] + SOURCE[SOURCE.index("  nod:\n"):]
+        prior = prior.replace("environment_variables:\n  PROXY_BASE_URL: https://llm.home.arpa\n\n", "")
+        self.assertEqual(DEPLOY.render_goma(prior, SOURCE), SOURCE)
+        for candidate in (SOURCE.replace("goma-account", "all-harness-mcps"),
+                          SOURCE.replace("llm.home.arpa", "other.invalid"),
+                          SOURCE.replace("outlook-owner", "other"), SOURCE + "# unrelated"):
+            with self.assertRaises(ValueError):
+                DEPLOY.render_goma(prior, candidate)
+
     def test_draft_change_preserves_every_other_tool_and_grant(self):
         prior = SOURCE.replace("read and create unsent drafts", "read-only").replace("thread, create_draft]", "thread]")
         self.assertEqual(DEPLOY.render_drafts(prior, SOURCE), SOURCE)

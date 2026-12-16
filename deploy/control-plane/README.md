@@ -164,8 +164,8 @@ the same revision. A normal Home Core deployment replaces the scoped mount.
 LiteLLM also owns the private MCP gateway on `https://llm.home.arpa/mcp`. Keep
 server definitions in `litellm-config.yaml`. The catalog contains the local
 read-only Aula and TilbudsTrolden services, public Context7 documentation, the
-n8n instance MCP with its reviewed 55-tool catalog, and the hosted Dinero
-accounting MCP (beta). The private HomeCompute capability relay has aliases for
+n8n instance MCP with its reviewed 55-tool catalog, [Goma](#goma-account-connection)
+and the hosted Dinero accounting MCP (beta). The private HomeCompute capability relay has aliases for
 Hermes owner, Android UI access, and isolated OpenBot maintenance. Clients
 send the corresponding bearer credentials as server-specific `x-mcp-<server-alias>-authorization`
 headers alongside a separate LiteLLM key. The shared relay accepts LiteLLM
@@ -341,6 +341,50 @@ allows outbound provider requests. The site is available without a login on
 the private LAN and household tailnet. See the
 [PodWave runbook](../podwave/README.md) for setup, DNS, provider configuration,
 backup, and recovery.
+
+### Goma account connection
+
+[Goma](https://goma.gg/ai-assistenter) can look up Danish grocery prices,
+read personal purchases and change shopping lists, meal plans and alerts.
+Keep it outside the shared harness and keyless LAN grants.
+
+1. Sign in to [LiteLLM Admin](https://llm.home.arpa/ui/) as the intended
+   account owner. Open **MCP Servers → goma → MCP Tools → Authorize**.
+2. Sign in with an email-enabled Goma account and approve the connection.
+   LiteLLM registers the OAuth client and requests `email` and `offline_access`
+   for token refresh. No Goma API key or manual client ID is needed.
+3. Try a price lookup for coffee. An external MCP client needs a virtual key
+   owned by the same LiteLLM user and granted `goma-account`. Each user must
+   authorize separately. To remove the saved connection, select **Disconnect**
+   under **MCP Servers → My Connections**.
+
+The gateway's `PROXY_BASE_URL` sets the private HTTPS origin for OAuth callbacks
+behind Caddy. Check the pinned issuer against [Goma's resource metadata](https://mcp.goma.gg/.well-known/oauth-protected-resource/mcp/konto)
+if discovery fails.
+
+#### Scoped rollout over Outlook drafts
+
+Use the full release when deploying Home Core normally. To extend the existing
+[Outlook draft rollout](../outlook-mcp/README.md#owner-draft-creation) with
+only Goma and its callback origin, set `revision` to the reviewed full SHA on
+`origin/master`. Verify that the prior revisions below match the active mounts.
+From the workstation run
+
+```bash
+git show "${revision}:scripts/deploy-litellm-chatgpt.py" |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes home-core \
+    "sudo -n python3 - apply $revision --goma-mcp \
+      --previous-drafts-revision 51699f41c8ed57b294194a0b9a50d76563a11065 \
+      --previous-invoice-revision 64097770cec1559882916cbca5c0395b58c80d9e \
+      --previous-outlook-revision 1a920de8588cb48730db87c27b23c8463a01d560 \
+      --previous-fjord-revision d4a8e1e539deb67caba701987dad588744812d89"
+```
+
+The guard verifies the prior configuration chain and recreates only LiteLLM.
+Verify the mounted SHA-256 against the published configuration, check the
+authenticated MCP server list and confirm the keyless catalog omits Goma.
+Repeat with `rollback` and the same revisions to restore the prior mount.
+The full host marker stays unchanged.
 
 ## Network and transport policy
 
