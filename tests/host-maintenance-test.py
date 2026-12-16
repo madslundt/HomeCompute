@@ -175,6 +175,25 @@ class DiscoveryTest(unittest.TestCase):
                            ('homecompute-immich-immich-server-1', 'ghcr.io/immich-app/immich-server')]:
             self.assertFalse(host.eligible_image(dict(image, component=name, candidate_ref=repo + ':2.11.9')))
 
+    def test_service_patches_require_complete_migration_free_evidence(self):
+        image = dict(component='homecompute-automation-n8n-1', installed='3.6.4', candidate='3.6.5',
+                     candidate_ref='docker.io/n8nio/n8n:3.6.5@' + NEW['index_digest'])
+        release = dict(draft=False, prerelease=False, body='Fix a bug', tag_name='n8n@3.6.5')
+        change = dict(filename='cli/index.ts', changes=1, patch='+return true')
+        diff = dict(status='ahead', base_commit=dict(sha='a'), merge_base_commit=dict(sha='a'), files=[change])
+        for info, comparison, expected in [
+            (release, diff, True), (dict(release, prerelease=True), diff, False),
+            (dict(release, body='Requires migration'), diff, False),
+            (release, dict(diff, files=[dict(change, filename='db/001.sql')]), False),
+            (release, dict(diff, files=[dict(change, patch='+DROP TABLE sensitive')]), False),
+            (release, dict(diff, files=[dict(change, changes=2)]), False),
+            (release, dict(diff, files=[change] * 300), False),
+            (release, dict(diff, status='diverged'), False)]:
+            with patch('core_image_policy.release_metadata', side_effect=[info, comparison]):
+                self.assertEqual(host.eligible_image(image), expected)
+        with patch('core_image_policy.release_metadata', side_effect=OSError):
+            self.assertFalse(host.eligible_image(image))
+
     def test_tag_pagination_is_complete_bounded_and_cannot_select_another_host(self):
         prefix = '/v2/library/example/tags/list'
         registry = Mock(tokens={('docker.io', 'library/example'): 'anonymous-token'})

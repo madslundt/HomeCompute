@@ -37,3 +37,68 @@ def routine_image(name, ref):
     # This sidecar has no healthcheck. Keep it on the reviewed release path.
     return bool(name != 'homecompute-paseo-github-projects-1' and rule and rule[2] == ref['repository']
                 and (ref['registry'], ref['repository']) in ROUTINE)
+
+
+PATCH_SERVICES = {
+    'homecompute-automation-n8n-1': ('n8n-io/n8n', 'n8n@'),
+    'homecompute-mattermost-mattermost-1': ('mattermost/mattermost', 'v'),
+}
+
+
+def collectable_image(name, ref):
+    return routine_image(name, ref) or (name in PATCH_SERVICES and ref['registry'] == 'docker.io'
+                                         and ref['repository'] == PINS[name][2])
+
+
+def release_metadata(path):
+    import json
+    from docker_image_updates import PublicHTTPS
+    connection = PublicHTTPS('api.github.com', timeout=12)
+    try:
+        connection.request('GET', '/repos/' + path, headers={'User-Agent': 'HomeCompute-maintenance'})
+        response = connection.getresponse()
+        data = response.read(2097153)
+        if response.status != 200 or len(data) > 2097152:
+            raise ValueError('incomplete upstream release evidence')
+        return json.loads(data)
+    finally:
+        connection.close()
+
+
+def qualified_patch(name, ref, installed, candidate):
+    """Only patch releases with a complete forward comparison and no migration signals."""
+    import re
+    from infrastructure_update_policy import classify_version
+    if (name not in PATCH_SERVICES or ref['registry'] != 'docker.io' or ref['repository'] != PINS[name][2]
+            or ref['tag'] != candidate or installed.rsplit('.', 1)[0] != candidate.rsplit('.', 1)[0]
+            or classify_version(installed, candidate, 'semver')['classification'] != 'routine'):
+        return False
+    repo, prefix = PATCH_SERVICES[name]
+    old, new = prefix + installed, prefix + candidate
+    risk = re.compile(r'migrat|breaking[ -]change|schema.?version|typeorm|queryrunner|\.sql\b|'
+                      r'(?:alter|create|drop|rename|truncate)\s+(?:table|index|column|database)', re.I)
+    try:
+        release = release_metadata(repo + '/releases/tags/' + new)
+        if (release['tag_name'] != new or release['draft'] is not False or release['prerelease'] is not False
+                or risk.search(release['body'] or '')):
+            return False
+        diff = release_metadata(repo + '/compare/' + old + '...' + new)
+        if (diff['status'] != 'ahead' or diff['base_commit']['sha'] != diff['merge_base_commit']['sha']
+                or not 0 < len(diff['files']) < 300):
+            return False
+        for change in diff['files']:
+            lines = [line for line in change['patch'].splitlines() if line.startswith(('+', '-'))]
+            if len(lines) != change['changes'] or not lines or any(risk.search(line) for line in lines):
+                return False
+            for path in {change['filename'], change.get('previous_filename', '')}:
+                if risk.search(path):
+                    return False
+                if re.search(r'/(?:db|database|entities|sqlstore|storage)/', path, re.I):
+                    # n8n publishes version-only package bumps across its monorepo.
+                    if not path.endswith('/package.json') or not all(
+                            re.fullmatch(r'[+-]\s*"version":\s*"\d+\.\d+\.\d+",?', line) for line in lines):
+                        return False
+        return True
+    except Exception:
+        # Unavailable, malformed, redirected or truncated evidence never authorizes a patch.
+        return False

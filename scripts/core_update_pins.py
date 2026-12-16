@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from core_image_policy import PINS, routine_image
+from core_image_policy import PINS, PATCH_SERVICES, collectable_image
 from core_update_build import lock_identity
 from docker_image_updates import reference
 from infrastructure_maintenance import NIX_GUARD, STAGED_LOCK, identifier, root_json, trusted_path
@@ -74,7 +74,7 @@ def export():
                         continue
                     if (record['status'] != 'complete' or record['id'] != op or record['host'] != 'home-core'
                             or root_json(marker, 0) != dict(container=name, candidate=pin)
-                            or not routine_image(name, reference(pin)) or live_image(name) != record['candidate_image']):
+                            or not collectable_image(name, reference(pin)) or live_image(name) != record['candidate_image']):
                         raise ValueError('image receipt mismatch')
                     result['images'][name] = pin
                 elif step[0] == '/usr/local/libexec/homecompute-mcp-maintenance':
@@ -103,7 +103,7 @@ def project(receipt, read):
     for name, pin in receipt['images'].items():
         filename, key, repo = PINS[name]
         ref = reference(pin)
-        if not ref['digest'] or not routine_image(name, ref):
+        if not ref['digest'] or not collectable_image(name, ref):
             raise ValueError('unqualified image')
         content = changes.get(filename) or read(filename)
         prefix = '^' + key + '=' if key else r'^ +image: +'
@@ -122,14 +122,16 @@ def project(receipt, read):
             return match.groups()
         a, variant = split(prior['tag'])
         b, new_variant = split(ref['tag'])
+        if name in PATCH_SERVICES and a.rsplit('.', 1)[0] != b.rsplit('.', 1)[0]:
+            raise ValueError('only verified patches on this service')
         if (prior['registry'] != ref['registry'] or not prior['digest'] or variant != new_variant
                 or classify_version(a, b, 'semver')['classification'] != 'routine' or content.count(old) != 1):
             raise ValueError('source version diverged')
         # Preserve the source's short or fully-qualified repository spelling.
         projected = old.split('@')[0].rsplit(':', 1)[0] + ':' + ref['tag'] + '@' + ref['digest']
         changes[filename] = content.replace(old, projected)
-        if name == 'homecompute-mattermost-proxy-1':
-            setup = read('scripts/setup-mattermost.py')
+        if name in {'homecompute-mattermost-proxy-1', 'homecompute-mattermost-mattermost-1'}:
+            setup = changes.get('scripts/setup-mattermost.py') or read('scripts/setup-mattermost.py')
             if setup.count(old) != 1:
                 raise ValueError('Mattermost installer pin diverged')
             changes['scripts/setup-mattermost.py'] = setup.replace(old, projected)
@@ -184,6 +186,9 @@ def collect(repo):
 def install(repo):
     root = Path.home() / 'Library/Application Support/HomeCompute/maintenance'
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    plist = Path.home() / 'Library/LaunchAgents' / (LABEL + '.plist')
+    if plist.is_symlink() or plist.exists():
+        raise ValueError('unload and review existing LaunchAgent first')
     for name in ('core_update_pins.py', 'core_image_policy.py', 'core_update_build.py', 'docker_image_updates.py',
                  'infrastructure_maintenance.py', 'infrastructure_update_policy.py'):
         source = Path(__file__).with_name(name)
@@ -191,9 +196,6 @@ def install(repo):
         if data != subprocess.check_output(['git', '-C', str(source.parent), 'show', 'HEAD:scripts/' + name]):
             raise ValueError('committed collector required')
         (root / name).write_bytes(data)
-    plist = Path.home() / 'Library/LaunchAgents' / (LABEL + '.plist')
-    if plist.exists() or plist.is_symlink():
-        raise ValueError('unload and review existing LaunchAgent first')
     plist.write_bytes(plistlib.dumps(dict(Label=LABEL, RunAtLoad=True, StartInterval=3600,
         ProgramArguments=[sys.executable, '-I', '-B', str(root / 'core_update_pins.py'), '--collect', str(repo)],
         StandardOutPath=str(root / 'collector.log'), StandardErrorPath=str(root / 'collector.err'))))

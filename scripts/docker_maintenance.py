@@ -22,7 +22,7 @@ import time
 from urllib.parse import quote, urlencode
 import uuid
 
-from core_image_policy import routine_image
+from core_image_policy import routine_image, qualified_patch
 import docker_maintenance_backup as backup
 from docker_image_updates import Registry, reference
 from infrastructure_maintenance import canonical, root_json, trusted_path
@@ -134,6 +134,21 @@ def stable(row):
         'restart_count': row.get('RestartCount', 0)}
 
 
+def n8n_idle():
+    """Only an existence bit from the local workflow metadata, never execution payloads."""
+    import sqlite3
+    from contextlib import closing
+    path = Path('/srv/state/automation/n8n/database.sqlite')
+    if path.resolve(strict=True) != path or not path.is_file():
+        return False
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+        db.execute('PRAGMA query_only=ON')
+        db.execute('PRAGMA trusted_schema=OFF')
+        deadline = time.monotonic() + 2
+        db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
+        return db.execute("SELECT 1 FROM execution_entity WHERE status IN ('new','running') LIMIT 1").fetchone() is None
+
+
 def healthy(row):
     state = row['State']
     return (state.get('Running') is True and not any(state.get(k) for k in ('Paused', 'Restarting', 'Dead', 'OOMKilled'))
@@ -231,6 +246,9 @@ class Maintenance:
                     raise ValueError('stable registry tag does not prove exact image identity')
             sources = sorted({mount['Source'] for mount in old['Mounts']
                               if mount.get('RW') and mount['Type'] != 'tmpfs'})
+            if self.host == 'home-core' and container == 'homecompute-automation-n8n-1':
+                if sources != ['/srv/state/automation/n8n'] or not n8n_idle():
+                    raise ValueError('n8n state or activity requires deferral')
             reasons = []
             if not healthy(old): reasons.append('unhealthy_or_dormant_baseline')
             payload = clone(old, candidate_ref)
@@ -268,10 +286,12 @@ class Maintenance:
 
     def plan(self, identity):
         record = self.load(identity)
+        ref = reference(record['candidate'])
+        approved_lane = (self.host != 'home-core' or routine_image(record['container'], ref)
+                         or qualified_patch(record['container'], ref, record['installed_version'], record['candidate_version']))
         return {'schema_version': 1, 'policy': {'operation': 'update', 'target': self.host, 'updates': [
             {'component': record['container'], 'scheme': 'semver', 'installed': record['installed_version'],
-             'candidate': record['candidate_version']}]}, 'requires_approval': bool(record['reasons']) or (
-                self.host == 'home-core' and not routine_image(record['container'], reference(record['candidate']))),
+             'candidate': record['candidate_version']}]}, 'requires_approval': bool(record['reasons']) or not approved_lane,
             'prechecks': [{'argv': [COMMAND, 'snapshot', identity],
                            'stdout_sha256': hashlib.sha256((canonical(self.snapshot(identity)) + '\n').encode()).hexdigest()}],
             'steps': [[COMMAND, 'apply', identity]], 'postchecks': [[COMMAND, 'verify', identity]],
@@ -322,6 +342,8 @@ class Maintenance:
             if record['reasons']:
                 raise ValueError('unsupported baseline requires a separate reviewed adapter')
             backup.scan(record['sources'])
+            if self.host == 'home-core' and record['container'] == 'homecompute-automation-n8n-1' and not n8n_idle():
+                raise ValueError('n8n activity changed')
             write(self.state / (record['fingerprint'] + '.attempt'), {'operation_id': identity}, new=True)
             record['status'], record['parked'] = 'attempting', record['container'] + '-before-' + identity[:12]
             self.save(record)  # Durable before the first container mutation.

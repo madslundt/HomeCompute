@@ -176,11 +176,14 @@ def package_rows(host, controller, attempts, check_only):
 
 
 def eligible_image(item):
-    from core_image_policy import routine_image
+    from core_image_policy import routine_image, qualified_patch
     from docker_image_updates import reference
     from infrastructure_update_policy import classify_version
-    return (routine_image(item['component'], reference(item['candidate_ref']))
-            and classify_version(item['installed'], item['candidate'], 'semver')['classification'] == 'routine')
+    ref = reference(item['candidate_ref'])
+    if classify_version(item['installed'], item['candidate'], 'semver')['classification'] != 'routine':
+        return False
+    return (routine_image(item['component'], ref)
+            or qualified_patch(item['component'], ref, item['installed'], item['candidate']))
 
 
 def docker_rows(host, controller, attempts, tracking, check_only):

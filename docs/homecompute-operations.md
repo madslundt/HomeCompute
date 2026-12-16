@@ -122,8 +122,11 @@ source-owned Caddy, Homepage, Valkey and runtime sidecars. Keep the existing
 digest, platform, variant, writable-data backup, shared mount and health checks.
 For Immich and Open WebUI the publisher's stable release selects a numeric tag
 and the registry proves its digest. Immich must also match the release channel.
-The two Immich app images require coordinated rollout. PostgreSQL, n8n,
-LiteLLM, Mattermost, Paperclip and other migration-capable apps stay held,
+The two Immich app images require coordinated rollout. For n8n and Mattermost, only stable
+patches with a complete forward source comparison and no detected database
+or migration changes qualify. The n8n state directory must match and active
+executions defer replacement. PostgreSQL, LiteLLM, Paperclip and other
+unqualified migration-capable apps stay held,
 including within a major version. Use the workload's staged backup and
 migration procedure before authorizing a fresh exact plan. Unknown builds,
 private profiles, Pi and custom Dockerfiles remain source review items.
