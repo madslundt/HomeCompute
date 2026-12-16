@@ -85,6 +85,48 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("require_key_mcp_access_defined: true", CONFIG)
         self.assertIn("mcp_disabled_capabilities: [prompts, resources]", CONFIG)
 
+    def test_grok_binding_preserves_grants_and_refuses_other_owners(self):
+        setup = runpy.run_path(str(ROOT / "scripts/setup-grokbot-goma.py"))
+        row = dict(key_alias="grokbot-mcp", token="synthetic", models=["no-default-models"],
+                   allowed_routes=["/mcp"], object_permission={
+                       "mcp_servers": ["g", "existing"], "mcp_tool_permissions": {"g": ["get_recipe"]}})
+        writes = []
+
+        def request(path, body=None):
+            if path.startswith("/key/list?"):
+                return {"keys": [dict(row)], "total_pages": 1}
+            if path == "/v1/mcp/server":
+                return [dict(server_name="goma", server_id="g", auth_type="oauth2")]
+            if path == "/key/update":
+                writes.append(body)
+                row["user_id"] = body["user_id"]
+                return {}
+            self.assertEqual(path, "/key/info?key=synthetic")
+            return {"info": dict(row, object_permission=dict(row["object_permission"], teams=None))}
+
+        for _ in range(2):
+            self.assertEqual(setup["bind"](request), "g")
+        self.assertEqual(writes, [{"key": "synthetic", "user_id": "grokbot-mcp"}])
+        for change in (dict(user_id="other"), dict(allowed_routes=[]), dict(team_id="team"),
+                       dict(blocked=True), dict(models=["model"]), dict(object_permission={"mcp_servers": []})):
+            with patch.dict(row, change), self.assertRaises(ValueError):
+                setup["bind"](request)
+        self.assertEqual(len(writes), 1)
+
+    def test_grok_exchange_removes_temporary_key_on_failure(self):
+        exchange = runpy.run_path(str(ROOT / "scripts/setup-grokbot-goma.py"))["exchange"]
+        request = Mock(return_value={"key": "synthetic"})
+        with patch.dict(exchange.__globals__, {"urlopen": Mock(side_effect=TimeoutError)}):
+            with self.assertRaises(TimeoutError):
+                exchange(request, "g", {"code": "example"})
+        create, delete = request.call_args_list
+        self.assertEqual(create.args, ("/key/generate", {
+            "user_id": "grokbot-mcp", "duration": "2m", "models": ["no-default-models"],
+            "allowed_routes": ["/v1/mcp/server/g/oauth-user-credential"],
+            "object_permission": {"mcp_servers": ["g"]}}))
+        self.assertEqual(delete.args[0], "/key/delete")
+        self.assertRegex(delete.args[1]["keys"][0], r"^[a-f0-9]{64}$")
+
     def test_goma_uses_private_per_user_oauth(self):
         goma = CONFIG.split("  goma:\n", 1)[1].split("  nod:\n", 1)[0]
         self.assertIn("url: https://mcp.goma.gg/mcp/konto", goma)

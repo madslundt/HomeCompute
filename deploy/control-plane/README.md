@@ -361,6 +361,26 @@ Keep it outside the shared harness and keyless LAN grants.
 The gateway's `PROXY_BASE_URL` sets the private HTTPS origin for OAuth callbacks
 behind Caddy. For OpenBot, follow the [owner connection
 procedure](../openbot/README.md#shared-litellm-mcp-connections).
+For the private Grok Bot Home-core connector, keep the existing
+`grokbot-mcp` key restricted to `/mcp`, no models and its reviewed tool list.
+The key must already have an explicit Goma grant. From a reviewed commit
+on the owner workstation with SSH access to Core, run
+`python3 scripts/setup-grokbot-goma.py --authorize`. Open the printed
+loopback URL in a browser signed into the intended Goma account without
+a different LiteLLM session. Approve access only for that account.
+The command binds the key to its own `grokbot-mcp` user and uses S256 PKCE.
+A separate two-minute key can write just that user's Goma credential.
+The command deletes it after exchange. Running without `--authorize`
+reconciles only the key identity. Never reuse Admin or OpenBot tokens.
+
+Verify an authenticated `tools/list` through the Grok connector. Expect
+the existing tools plus the granted Goma names, then compare **Connect
+apps → Manage → Home-core → Tools** after discovery. A successful token
+response alone does not establish that LiteLLM stored the grant.
+To withdraw access, remove Goma from the Grok key's server and tool
+permissions and revoke the corresponding grant. Block the Grok key for
+immediate isolation. Reverting the script does not undo a saved grant.
+
 Check the pinned issuer against [Goma's resource metadata](https://mcp.goma.gg/.well-known/oauth-protected-resource/mcp/konto)
 if discovery fails.
 
