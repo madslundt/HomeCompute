@@ -219,6 +219,37 @@ def bounded_run(argv, *, timeout, **_):
         for stream in streams:
             stream.close()
 
+NIX_GUARD = Path('/var/lib/homecompute-host-maintenance/nixos/active.json')
+STAGED_LOCK = re.compile(r'/var/lib/homecompute-host-maintenance/nixos/[a-f0-9]{32}/flake\.lock')
+
+
+def guard_refresh(plan_id, plan, candidate):
+    """Called under both locks after all prechecks, before changing the profile."""
+    for check in plan['prechecks']:
+        args = check['argv']
+        if (len(args) == 2 and args[0] == '/run/current-system/sw/bin/sha256sum'
+                and STAGED_LOCK.fullmatch(args[1])):
+            lock = trusted_path(args[1], 0)
+            digest = hashlib.sha256(lock.read_bytes()).hexdigest()
+            if hashlib.sha256(f'{digest}  {lock}\n'.encode()).hexdigest() != check['stdout_sha256']:
+                raise ValueError('staged flake lock changed')
+            data = dict(plan_id=plan_id, candidate=candidate, lock=str(lock), sha256=digest)
+            temporary = NIX_GUARD.with_name(plan_id + '.pending')
+            with temporary.open('x') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump(data, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, NIX_GUARD)
+            fd = os.open(NIX_GUARD.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            return True
+    return False
+
+
 class Controller:
     def __init__(self, state_dir=STATE, *, runner=bounded_run, clock=time.time, uid=0, local_target='home-core', deploy_lock='default', preparer=None):
         if os.geteuid() != uid:
@@ -390,6 +421,7 @@ class Controller:
             if _started:
                 _started(self.public(self.row(db, plan_id)))
             deadline, effects = time.monotonic() + plan['timeout_seconds'], False
+            refresh = None
             status, reason = 'succeeded', None
             try:
                 for phase in ('prechecks', 'steps', 'postchecks'):
@@ -402,6 +434,16 @@ class Controller:
                             raise ValueError('plan_timeout')
                         if phase == 'steps':
                             effects = True
+                        if phase == 'steps' and argv[0] == '/run/current-system/sw/bin/nix-env':
+                            if guard_refresh(plan_id, plan, argv[-1]):
+                                refresh = argv[-1]
+                        if refresh and phase == 'steps' and argv == [refresh + '/bin/switch-to-configuration', 'switch']:
+                            # The scheduled builder cannot write homes or create
+                            # setuid wrappers. Only the verified switch runs in
+                            # the host namespace. Never accept systemd-run as plan input.
+                            argv = ['/run/current-system/sw/bin/systemd-run', '--quiet', '--wait', '--collect',
+                                    '--pipe', '--property=RuntimeMaxSec=' + str(max(1, int(timeout) - 5)),
+                                    '--', *argv]
                         result = self.runner(argv, timeout=timeout, env=ENV.copy(), cwd='/', shell=False)
                         if result.returncode != 0:
                             raise ValueError('command_failed')

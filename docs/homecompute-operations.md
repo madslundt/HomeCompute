@@ -102,6 +102,104 @@ reviewed source using the [release reconciliation procedure](operations/release-
 `homecompute updates` shows model-monitor findings and Spark's current APT
 candidates. Use the per-host report above for scheduled maintenance outcomes.
 
+### Home Core automatic maintenance
+
+At 05:55 Copenhagen time the root timer builds a private lock-only refresh of
+the **deployed** checkout. It compares the complete running and proposed Nix
+closures. Matching counts of the named generated files in
+`scripts/infrastructure_update_policy.py` may accompany real patch/minor
+updates. Kernel modules must agree with the single kernel version and stay on
+one major.minor line. Unknown artifacts, package additions/removals, channel
+changes, major upgrades, ambiguous versions, versionless changes outside the
+list, and a diverged boot profile need review. The verified activation runs
+through the system manager so that Home Manager can update homes. No reboot is
+scheduled. A new kernel takes effect on the next attended boot.
+
+The Docker inventory includes stopped containers, which stay stopped.
+`config/docker-image-tracking.json` selects registry and source builds.
+`scripts/core_image_policy.py` restricts unattended replacements to named,
+source-owned Caddy, Homepage, Valkey and runtime sidecars. Keep the existing
+digest, platform, variant, writable-data backup, shared mount and health checks.
+For Immich and Open WebUI the publisher's stable release selects a numeric tag
+and the registry proves its digest. Immich must also match the release channel.
+The two Immich app images require coordinated rollout. PostgreSQL, n8n,
+LiteLLM, Mattermost, Paperclip and other migration-capable apps stay held,
+including within a major version. Use the workload's staged backup and
+migration procedure before authorizing a fresh exact plan. Unknown builds,
+private profiles, Pi and custom Dockerfiles remain source review items.
+Dependabot proposes base changes for repository builds. A pull request does
+not authorize a new application build on the host.
+
+On Mondays at 09:20 the separate MCP builder checks Aula and Tilbudstrølden.
+It checks both production env inputs, applies pinned patches, tests and audits
+the build, then verifies discovery from n8n after replacement. A migration
+signal, incomplete upstream comparison or major release requires approval.
+A failed or uncertain execution requires operator reconciliation before retry.
+See [controller operations](openclaw-operations.md#architecture-and-choice).
+
+Home Core sends one summary per report day to the existing owner-only Home
+Assistant Inbox. It resolves the configured owner through the local recipient
+directory using the existing SOPS Inbox secret. No new credential is needed.
+A missing or ambiguous recipient and a missing delivery receipt fail visibly.
+The summary includes the most recent weekly result. Read the actual report
+when a unit fails, since a delivery failure can follow a successful update.
+
+Use a clean published release under `/srv/homecompute/releases/FULL_SHA` to
+upgrade maintenance independently of application rollout. First compare the
+installed bundles and timers, check for active operations and keep their backups.
+Run each command as root in that release and review the returned hash before
+repeating with the indicated install flag.
+
+```sh
+python3 scripts/setup-infrastructure-maintenance.py --source scripts
+# repeat with --bundle-sha256 CONTROLLER_HASH
+python3 scripts/setup-mcp-maintenance.py --source "$PWD"
+# repeat with --bundle-sha256 MCP_HASH
+python3 scripts/setup-host-maintenance.py --source "$PWD" --host home-core
+# repeat with --bundle-sha256 HOST_HASH
+python3 scripts/setup-maintenance-monitor.py --host home-core --source "$PWD" --dry-run
+# replace --dry-run with --install --activate --expected-sha256 MONITOR_HASH
+python3 -I /opt/homecompute/host-maintenance/setup-host-maintenance.py --preview-images
+systemctl list-timers --all 'homecompute-*-update.timer'
+```
+
+The preview makes registry queries without pulling or changing containers.
+Running either update service can apply eligible releases. Verify both reports,
+system/profile paths, client health, and Inbox delivery. For code rollback,
+stop the timers, wait for running operations to finish and reinstall the prior
+reviewed bundles, keeping operation records and backup data intact. Use the
+monitor's `--rollback BACKUP --activate` with its install receipt. Review any
+pending automatic pin before rollback. Never remove an active guard by hand.
+
+### Collect verified pins on the operator Mac
+
+Run the following from the clean published checkout, supplying the absolute path
+to your main HomeCompute checkout. Only the operator Mac writes Git objects.
+
+```sh
+python3 scripts/core_update_pins.py --install /absolute/path/to/HomeCompute
+python3 scripts/core_update_pins.py --collect /absolute/path/to/HomeCompute
+git branch --list 'codex/home-core-pins-*'
+```
+
+The per-user LaunchAgent runs at login and hourly while online. It uses pinned
+SSH host keys and the root-only export of successful routine plans. It creates a
+local branch from origin/master with a temporary Git index and never touches the
+workstation checkout, pushes or merges. Check `collector.log` and `collector.err`
+under `~/Library/Application Support/HomeCompute/maintenance`. Review the diff,
+validate, publish and merge the selected branch. A change to the maintained
+lock, a nonmatching live image or an unverified receipt stops collection.
+A full release checks the active Nix guard against the exact published lock and
+archives it only after successful rollout. To deliberately supersede that lock,
+review the recorded plan and reconcile it through the root controller first.
+For Docker follow [guard retirement](operations/release-override-reconciliation.md).
+For MCP verify the published Dockerfile commit, production tag and tracking
+rule, then reconcile the verified plan through the root controller before
+deployment. Reinstall the updated MCP bundle from the new release.
+
+To stop collection use `launchctl bootout gui/$(id -u)/dk.homecompute.update-pins`.
+Retain the prior plist and collector files before replacing the LaunchAgent.
+
 ## Deploy the latest pushed code
 
 Run deployment from the operator workstation checkout after committing and

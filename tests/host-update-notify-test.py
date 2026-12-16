@@ -52,6 +52,22 @@ class HostUpdateNotifyTest(unittest.TestCase):
             code = notify.main(argv)
         return code, output.getvalue()
 
+    def test_private_summary_includes_success_failure_holds_and_no_runtime_fields(self):
+        value = report(items=[item('core', 'succeeded', secret='PRIVATE'), item('database', 'approval_required'),
+                              item('worker', 'failed')], summary={'succeeded': 1, 'approval_required': 1, 'failed': 1})
+        inbox = Mock(return_value={'id': 'confirmation'})
+        with patch.object(notify.runpy, 'run_path', return_value={'inbox': inbox, 'recipient': lambda: 'owner'}):
+            notify.deliver_inbox(value)
+            message = inbox.call_args.args[0]
+            self.assertEqual(message['recipients'], {'type': 'users', 'user_ids': ['owner']})
+            self.assertNotIn('PRIVATE', json.dumps(message))
+            self.assertEqual(message['external_id'], 'home-core-2026-11-11')
+            for name in ('core', 'database', 'worker'):
+                self.assertIn(name, message['body'])
+            inbox.return_value = {}
+            with self.assertRaises(RuntimeError):
+                notify.deliver_inbox(value)
+
     def test_current_report_is_silent_success(self):
         self.write(report(items=[item('packages', 'current')]))
         opened = Mock()

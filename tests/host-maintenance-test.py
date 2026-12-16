@@ -141,6 +141,40 @@ class DiscoveryTest(unittest.TestCase):
         self.assertIsNone(routine)
         self.assertIsNone(major)
 
+    def test_large_registries_use_verified_releases_and_inactive_services_stay_stopped(self):
+        for repo in ('immich-app/immich-server', 'immich-app/immich-machine-learning', 'open-webui/open-webui'):
+            snapshot = inventory()
+            entry = snapshot['containers'][0]
+            entry.update(image='ghcr.io/' + repo + ':1.2.3', repo_digests=['ghcr.io/' + repo + '@' + OLD['index_digest']])
+            with patch.object(sources, 'published_tag', return_value='v1.2.4'):
+                rows, _ = self.discover(snapshot)
+                self.assertEqual(rows[0]['candidate'], '1.2.4')
+                self.assertIn(NEW['index_digest'], rows[0]['candidate_ref'])
+                entry['running'] = False
+                rows, registry = self.discover(snapshot)
+                self.assertEqual(rows[0]['reason'], 'inactive_container_preserved')
+                registry.platform.assert_not_called()
+
+    def test_database_versions_are_discovered_but_not_automatically_replaced(self):
+        snapshot = inventory()
+        entry = snapshot['containers'][0]
+        entry.update(image='postgres:16.16-alpine', image_id=NEW['config_digest'],
+                     repo_digests=['postgres@' + NEW['index_digest']])
+        rows, _ = self.discover(snapshot, tags=['16.16-alpine', '16.17-alpine', '17.1-alpine'])
+        self.assertEqual(rows[0]['candidate'], '16.17')
+        self.assertEqual(rows[0]['status'], 'approval_required')
+        self.assertNotIn('candidate_ref', rows[0])
+
+    def test_automatic_service_allowlist_and_major_gate(self):
+        image = dict(component='homecompute-control-plane-caddy-1', installed='2.11.8',
+                     candidate='2.11.9', candidate_ref='caddy:2.11.9-alpine@' + NEW['index_digest'])
+        self.assertTrue(host.eligible_image(image))
+        self.assertFalse(host.eligible_image(dict(image, candidate='3.0.0')))
+        self.assertFalse(host.eligible_image(dict(image, component='unknown')))
+        for name, repo in [('homecompute-automation-n8n-1', 'n8nio/n8n'),
+                           ('homecompute-immich-immich-server-1', 'ghcr.io/immich-app/immich-server')]:
+            self.assertFalse(host.eligible_image(dict(image, component=name, candidate_ref=repo + ':2.11.9')))
+
     def test_tag_pagination_is_complete_bounded_and_cannot_select_another_host(self):
         prefix = '/v2/library/example/tags/list'
         registry = Mock(tokens={('docker.io', 'library/example'): 'anonymous-token'})
@@ -159,7 +193,7 @@ class DiscoveryTest(unittest.TestCase):
         registry.request.reset_mock()
         registry.request.side_effect = lambda *args: page(['1.2.3'], '<' + prefix + '?last=' + str(registry.request.call_count) + '>; rel="next"')
         with self.assertRaises(ValueError): sources.image_tags(registry, sources.reference('example:1.2.3'))
-        self.assertEqual(registry.request.call_count, 12)
+        self.assertEqual(registry.request.call_count, sources.MAX_PAGES)
 
 
 class SchedulerTest(unittest.TestCase):

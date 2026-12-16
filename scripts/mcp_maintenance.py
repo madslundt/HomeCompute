@@ -23,6 +23,16 @@ COMMAND = '/usr/local/libexec/homecompute-mcp-maintenance'
 STATE = Path('/var/lib/homecompute-mcp-maintenance')
 SEED = Path('/opt/homecompute/mcp-maintenance/automation')
 ENV_FILE = Path('/etc/homecompute/automation.env')
+INBOX = Path('/run/secrets/automation/inbox-webhook-env')
+
+
+def inbox_digest():
+    path = trusted_path(INBOX.resolve(strict=True), 0)
+    if path.stat().st_mode & 0o007 or path.stat().st_size > 4096:
+        raise ValueError('private bounded inbox environment required')
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 DOCKER = '/run/current-system/sw/bin/docker'
 TAR = '/run/current-system/sw/bin/tar'
 COMPONENTS = {'aula-mcp': ('Casperjuel/aula-mcp', 'aula.Dockerfile', 7878),
@@ -59,17 +69,41 @@ def selected(component):
     return COMPONENTS[component]
 
 
+def fetch(url, limit=65536):
+    request = urllib.request.Request(url, headers={'User-Agent': 'HomeCompute-MCP-maintenance'})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        if response.url != url:
+            raise ValueError('upstream redirect requires review')
+        raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError('upstream metadata exceeds budget')
+        return json.loads(raw)
+
+
+def migration_review(repo, baseline, commit):
+    """Treat divergent, truncated and migration-bearing comparisons as holds."""
+    if not re.fullmatch('[a-f0-9]{40}', baseline):
+        return True
+    try:
+        diff = fetch(f'https://api.github.com/repos/{repo}/compare/{baseline}...{commit}', limit=2097152)
+        files = diff.get('files')
+        if (diff.get('status') != 'ahead' or not isinstance(files, list) or not 0 < len(files) < 300
+                or diff.get('merge_base_commit', {}).get('sha') != baseline):
+            return True
+        for change in files:
+            text = change['filename'] + ' ' + change.get('previous_filename', '')
+            if change.get('changes', 0) and not change.get('patch'):
+                return True
+            if re.search(r'migrat|schema[-_ ]?version|breaking change|\.sql\b|alter table|drop table',
+                         text + ' ' + change.get('patch', ''), re.I):
+                return True
+        return False
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return True
+
+
 def upstream(component):
     repo = selected(component)[0]
-    def fetch(url):
-        request = urllib.request.Request(url, headers={'User-Agent': 'HomeCompute-MCP-maintenance'})
-        with urllib.request.urlopen(request, timeout=20) as response:
-            if response.url != url:
-                raise ValueError('upstream redirect requires review')
-            raw = response.read(65537)
-            if len(raw) > 65536:
-                raise ValueError('upstream metadata exceeds budget')
-            return json.loads(raw)
     release = fetch('https://api.github.com/repos/' + repo + '/releases/latest')
     tag = release.get('tag_name')
     if (not isinstance(tag, str) or not SEMVER.fullmatch(tag)
@@ -152,7 +186,7 @@ class Maintenance:
 
     def compose(self, directory, rollback=False, *, filename=None):
         return [DOCKER, 'compose', '--project-name', 'homecompute-automation', '--project-directory', str(directory),
-                '--env-file', str(ENV_FILE), '-f', str(directory / 'compose.yaml'),
+                '--env-file', str(ENV_FILE), '--env-file', str(INBOX), '-f', str(directory / 'compose.yaml'),
                 '-f', str(directory / (filename or ('rollback.yaml' if rollback else 'production.yaml')))]
 
     def config_hash(self, directory, component):
@@ -194,7 +228,8 @@ class Maintenance:
             if hashlib.sha256((directory / filename).read_bytes()).hexdigest() != digest:
                 raise ValueError('candidate configuration changed')
         trusted_path(ENV_FILE, 0)
-        if hashlib.sha256(ENV_FILE.read_bytes()).hexdigest() != value['env_sha256']:
+        if (hashlib.sha256(ENV_FILE.read_bytes()).hexdigest() != value['env_sha256']
+                or inbox_digest() != value.get('inbox_sha256')):
             raise ValueError('automation environment changed')
         return directory, value
 
@@ -278,11 +313,15 @@ def prepare(controller, component, output_path):
     helper = Maintenance(runner=controller.runner, clock=controller.clock)
     trusted_path(helper.seed, 0, directory=True)
     trusted_path(ENV_FILE, 0)
+    inbox_hash = inbox_digest()
     baseline = helper.inspect(component)
     if not baseline['State']['Running'] or baseline['State'].get('Health', {}).get('Status') != 'healthy':
         raise ValueError('healthy baseline MCP required')
     installed = helper.run([DOCKER, 'exec', baseline['Id'], 'node', '-p',
                             "require('/app/package.json').version"]).decode().strip()
+    # Exercise the actual Compose interpolation and runtime limits even on
+    # a no-change week. Do not copy secret values into the build context.
+    helper.validate_resources(helper.seed, component, baseline)
     commit, version = upstream(component)
     decision = classify_version(installed, version, 'semver')
     if decision['classification'] == 'unchanged':
@@ -305,8 +344,12 @@ def prepare(controller, component, output_path):
         else:
             write(target, source.read_bytes(), raw=True)
     path = directory / dockerfile
-    path.write_text(recipe(path.read_text(), commit))
-    helper.validate_resources(directory, component, baseline)
+    original = path.read_text()
+    path.write_text(recipe(original, commit))
+    pinned, = re.findall(r'git fetch --depth 1 origin ([a-f0-9]{40})', original)
+    needs_review = migration_review(repo, pinned, commit)
+    if inbox_digest() != inbox_hash:
+        raise ValueError('inbox environment changed during preparation')
     tag = 'homecompute/' + component + ':maintenance-' + candidate_id
     build = [DOCKER, 'build', '--network', 'default', '-f', str(path), '-t', tag, str(directory)]
     if component == 'tilbudstrolden-mcp':
@@ -366,7 +409,8 @@ def prepare(controller, component, output_path):
     expires = controller.clock() + 3600
     value = {'id': candidate_id, 'component': component, 'installed': installed, 'candidate': version,
              'commit': commit, 'repository': repo, 'image': image, 'state_path': expected_state,
-             'env_sha256': hashlib.sha256(ENV_FILE.read_bytes()).hexdigest(), 'expires_at': expires,
+             'env_sha256': hashlib.sha256(ENV_FILE.read_bytes()).hexdigest(), 'inbox_sha256': inbox_hash,
+             'expires_at': expires,
              'baseline': {'id': baseline['Id'], 'image': baseline['Image'], 'spec': invariants(baseline),
                           'running': True, 'health': 'healthy', 'compose_hash': baseline_hash},
              'files': {name: hashlib.sha256((directory / name).read_bytes()).hexdigest()
@@ -374,7 +418,7 @@ def prepare(controller, component, output_path):
     write(directory / 'validation.json', {'upstream_tests': 'passed', 'production_audits': 'passed',
                                         'built_package_version': built_version, 'baseline_config_hash': baseline_hash})
     write(directory / 'candidate.json', value)
-    plan = {'schema_version': 1, 'policy': {'operation': 'update', 'target': 'home-core',
+    plan = {'schema_version': 1, 'requires_approval': needs_review, 'policy': {'operation': 'update', 'target': 'home-core',
             'updates': [{'component': component, 'scheme': 'semver', 'installed': installed, 'candidate': version}]},
             'prechecks': [{'argv': [COMMAND, 'snapshot', candidate_id],
                            'stdout_sha256': hashlib.sha256(output(value['baseline'])).hexdigest()}],

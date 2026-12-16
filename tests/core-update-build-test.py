@@ -60,8 +60,8 @@ class BuildTest(unittest.TestCase):
         self.rewrite_flake = False
         self.extra_source_change = False
         self.stage = None
-        self.plan = {'requires_approval': True, 'policy': {'full_closure': 'preserved'}}
-        self.helper = SimpleNamespace(resolved_system=core.resolved_system,
+        self.plan = {'prechecks': [{'argv': ['original']}], 'requires_approval': True, 'policy': {'full_closure': 'preserved'}}
+        self.helper = SimpleNamespace(CHECKSUM=core.CHECKSUM, validate_plan=Mock(), resolved_system=core.resolved_system,
                                       prepare=Mock(return_value=(self.plan, ['opaque: unknown_version'])),
                                       write_plan=Mock(side_effect=lambda output, plan: output.write_text(json.dumps(plan))))
         self.controller = SimpleNamespace(uid=0, local_target='home-core', runner=self.runner, clock=lambda: 1000)
@@ -140,7 +140,8 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(Path(receipt['build_log']).stat().st_mode & 0o777, 0o600)
         self.assertEqual((self.source / 'flake.lock').read_bytes(), original)
         self.assertEqual(json.loads(self.output.read_text()), self.plan)
-        self.helper.prepare.assert_called_once_with(CANDIDATE, runner=self.controller.runner, clock=self.controller.clock)
+        self.helper.prepare.assert_called_once_with(CANDIDATE, runner=self.controller.runner, clock=self.controller.clock, lock_refresh=True)
+        self.assertEqual(self.plan['prechecks'][-1]['argv'], [core.CHECKSUM, str(self.stage / 'flake.lock')])
         self.helper.write_plan.assert_called_once_with(self.output, self.plan)
         clone = next(argv for argv, _ in self.calls if 'clone' in argv)
         self.assertIn('--no-hardlinks', clone)

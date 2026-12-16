@@ -45,7 +45,7 @@ read the encrypted source. Never commit either private age identity.
 A successful deployment updates `/srv/homecompute/current` and
 `/var/lib/homecompute/deployed-revision`. The prior successful release remains
 available through `/srv/homecompute/previous`. Docker restarts the containers on
-boot; there is no automatic Git pull or unattended image updater.
+boot; the [scheduled maintenance controller](homecompute-operations.md#home-core-automatic-maintenance) handles qualified unattended updates. Full Git releases remain operator-controlled.
 
 The full home-core release also advances `/srv/homecompute/podwave-current`
 and `/var/lib/homecompute/podwave-deployed-revision` only after the PodWave

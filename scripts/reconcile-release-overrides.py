@@ -15,6 +15,10 @@ import re
 import socket
 import subprocess
 import tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core_image_policy import PINS
+from docker_image_updates import reference
 
 MATTERMOST_ENV = Path('/srv/state/mattermost/runtime.env')
 
@@ -23,6 +27,7 @@ TARGETS = {
     'homecompute-control-plane-litellm-1': ('config/control-plane.env.example', 'LITELLM_IMAGE'),
     'homecompute-homepage-homepage-1': ('config/homepage.env.example', 'HOMEPAGE_IMAGE'),
     'homecompute-immich-redis-1': ('config/immich.env.example', 'IMMICH_VALKEY_IMAGE'),
+    'homecompute-mattermost-proxy-1': PINS['homecompute-mattermost-proxy-1'][:2],
     'homecompute-mattermost-mattermost-1': ('config/mattermost.env.example', 'MATTERMOST_IMAGE'),
     'home-core-piper-tts': ('config/piper-tts.env.example', 'PIPER_IMAGE'),
 }
@@ -30,6 +35,7 @@ TARGETS = {
 CORE_COMPONENTS = {
     'n8n': ('homecompute-automation-n8n-1', Path('/etc/homecompute/automation.env')),
     'litellm': ('homecompute-control-plane-litellm-1', Path('/etc/homecompute/control-plane.env')),
+    'mattermost-proxy': ('homecompute-mattermost-proxy-1', MATTERMOST_ENV),
 }
 
 
@@ -104,8 +110,11 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0, *, componen
             continue
         inputs[str(path)] = digest(data)
         identity = path.stem
-        if not re.fullmatch('[a-f0-9]{32}', identity) or set(marker) != {'candidate', 'container'} or marker['container'] not in TARGETS:
+        if (not re.fullmatch('[a-f0-9]{32}', identity) or set(marker) != {'candidate', 'container'}
+                or marker['container'] not in (TARGETS.keys() | PINS.keys())):
             raise ValueError('unknown maintenance guard requires separate reconciliation')
+        if not selected and marker['container'] == CORE_COMPONENTS['mattermost-proxy'][0]:
+            raise ValueError('reconcile proxy runtime with --component mattermost-proxy first')
         if not selected and marker['container'] == CORE_COMPONENTS['litellm'][0]:
             raise ValueError('reconcile the LiteLLM runtime pin with --component litellm first')
         record = json.loads(read(docker / (identity + '.json')))
@@ -123,8 +132,13 @@ def plan(source, state=Path('/var/lib'), inspector=inspect, owner=0, *, componen
     if homepage_overridden:
         targets.add('homecompute-homepage-homepage-1')
     for name in sorted(targets):
-        env_path, key = TARGETS[name]
-        values = [line.split('=', 1)[1] for line in read(source / env_path).decode().splitlines() if line.startswith(key + '=')]
+        env_path, key = TARGETS[name] if name in TARGETS else PINS[name][:2]
+        text = read(source / env_path).decode()
+        if key:
+            values = [line.split('=', 1)[1] for line in text.splitlines() if line.startswith(key + '=')]
+        else:
+            values = [v for v in re.findall(r'^ +image: +(\S+)$', text, re.M)
+                      if reference(v)['repository'] == PINS[name][2]]
         if len(values) != 1 or not re.fullmatch(r'[^\s]+@sha256:[a-f0-9]{64}', values[0]):
             raise ValueError('one immutable source image required')
         image = inspector('image', values[0])['Id']

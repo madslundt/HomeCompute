@@ -33,7 +33,7 @@ NAME = 'homecompute-host-update'
 HOSTS = {'home-core', 'home-spark'}
 FILES = ('scripts/setup-host-maintenance.py', 'scripts/host_maintenance.py',
          'scripts/host_maintenance_sources.py', 'scripts/core_update_build.py',
-         'scripts/host-update-notify.py', 'config/docker-image-tracking.json')
+         'scripts/host-update-notify.py', 'scripts/certificate-maintenance.py', 'config/docker-image-tracking.json')
 
 
 def safe(path, *, directory=False, root=True):
@@ -111,6 +111,7 @@ def service(host):
     # path that drops CAP_SETUID. The system service defaults to root, so
     # APT can switch to _apt while the same sandbox options remain active.
     identity = 'User=root\nGroup=root\n' if host == 'home-core' else ''
+    inbox = ' --inbox' if host == 'home-core' else ''
     return f'''[Unit]
 Description=HomeCompute daily routine Docker and host package updates
 After=network-online.target docker.service
@@ -118,7 +119,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 {identity}ExecStart={python} -I {DEST}/setup-host-maintenance.py --run --host {host}
-ExecStartPost={python} -I {DEST}/host-update-notify.py --host {host} --report {PUBLIC}/report.json
+ExecStartPost={python} -I {DEST}/host-update-notify.py --host {host} --report {PUBLIC}/report.json{inbox}
 Environment=PATH=/run/current-system/sw/bin:/usr/bin:/bin
 Environment=HOME=/root
 Environment=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
@@ -285,10 +286,20 @@ def main(argv=None):
     parser.add_argument('--bundle-sha256')
     parser.add_argument('--host', choices=sorted(HOSTS))
     parser.add_argument('--run', action='store_true')
+    parser.add_argument('--preview-images', action='store_true')
     args = parser.parse_args(argv)
     try:
         host = args.host or socket.gethostname().split('.')[0]
-        if args.run:
+        if args.preview_images:
+            if args.run or args.source or args.bundle_sha256 or host != 'home-core':
+                raise ValueError('preview uses only installed Home Core files')
+            require_host(host)
+            with installation_lock():
+                runtime = load_runtime()
+                tracking = runtime.root_json(runtime.TRACKING, 0)['hosts'][host]
+                attempts = runtime.root_json(STATE / 'attempts.json', 0) if (STATE / 'attempts.json').exists() else {}
+                result = runtime.docker_rows(host, runtime.Controller(local_target=host), attempts, tracking, True)
+        elif args.run:
             if args.source or args.bundle_sha256:
                 raise ValueError('execution uses only installed paths')
             result = run(host)

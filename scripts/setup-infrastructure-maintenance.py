@@ -25,7 +25,7 @@ FILES = ('infrastructure_maintenance.py', 'infrastructure_update_policy.py',
          'maintenance_plan_preparation.py', 'homeassistant-maintenance.py', 'container-maintenance.py',
          'infrastructure_maintenance_operator.py', 'mcp_maintenance.py',
          'docker_maintenance.py', 'docker_maintenance_backup.py',
-         'host_maintenance_sources.py', 'core_update_build.py')
+         'host_maintenance_sources.py', 'core_update_build.py', 'core_image_policy.py', 'core_update_pins.py')
 DEST = Path('/opt/homecompute/infrastructure-maintenance')
 STATE = Path('/var/lib/homecompute-infrastructure-maintenance')
 NAME = 'homecompute-infrastructure-maintenance'

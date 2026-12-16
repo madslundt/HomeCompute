@@ -15,6 +15,15 @@ updates:
   - package-ecosystem: docker
     directories:
       - /deploy/automation
+      - /deploy/ai-automation-manager
+      - /deploy/embeddings
+      - /deploy/immich
+      - /deploy/mattermost
+      - /deploy/omnivoice
+      - /deploy/open-webui
+      - /deploy/paperclip
+      - /deploy/paseo
+      - /deploy/podwave
       - /deploy/books_importer
       - /deploy/compute-node
       - /deploy/compute-node/home-assistant-model

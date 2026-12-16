@@ -123,7 +123,8 @@ class Tests(unittest.TestCase):
         before = copy.deepcopy(self.engine.old)
         identity = self.stage()
         plan = self.helper.plan(identity)
-        self.assertFalse(plan['requires_approval'])
+        # A previously unknown service has no migration qualification.
+        self.assertTrue(plan['requires_approval'])
         self.assertEqual(plan['prechecks'][0]['stdout_sha256'], hashlib.sha256(
             (docker.canonical(self.helper.snapshot(identity)) + '\n').encode()).hexdigest())
         self.assertTrue(self.helper.apply(identity)['verified'])

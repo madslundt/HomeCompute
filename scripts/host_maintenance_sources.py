@@ -5,13 +5,19 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from docker_image_updates import DIGEST, Registry, reference, inventory_local
+from docker_image_updates import PublicHTTPS, Registry, reference, inventory_local
 from infrastructure_update_policy import classify_version
 
 TAG_VERSION = re.compile(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)([-_.][A-Za-z0-9_.-]+)?\Z')
 UNSTABLE = re.compile(r'(?:^|[-_.])(?:rc|alpha|beta|dev|nightly|preview|canary)(?:[0-9_.-]|$)', re.I)
 DELEGATED = {'homecompute-automation-aula-mcp-1', 'homecompute-automation-tilbudstrolden-mcp-1'}
-MAX_TAGS = 12000
+MAX_PAGES = 64
+MAX_TAGS = MAX_PAGES * 1000
+RELEASES = {
+    'immich-app/immich-server': 'immich-app/immich',
+    'immich-app/immich-machine-learning': 'immich-app/immich',
+    'open-webui/open-webui': 'open-webui/open-webui',
+}
 STABLE_CHANNELS = {'stable', 'main-stable'}
 MAX_CHANNEL_CANDIDATES = 32
 
@@ -46,6 +52,27 @@ def choose_tags(installed, tags):
     return old, routine[-1] if routine else None, majors[-1] if majors else None
 
 
+def published_tag(repository):
+    # Avoid walking thousands of nightly/commit tags. The publisher selects
+    # stable versions only. Registry proof still binds the actual image.
+    connection = PublicHTTPS('api.github.com', timeout=10)
+    try:
+        connection.request('GET', '/repos/' + RELEASES[repository] + '/releases/latest',
+                           headers={'User-Agent': 'HomeCompute-maintenance'})
+        response = connection.getresponse()
+        raw = response.read(262145)
+        if response.status != 200 or len(raw) > 262144:
+            raise ValueError('image_tag_inventory_unavailable')
+        release = json.loads(raw)
+        tag = release.get('tag_name')
+        version = version_tag(tag)
+        if not version or version['suffix'] or release.get('draft') is not False or release.get('prerelease') is not False:
+            raise ValueError('stable_channel_version_unproven')
+        return tag
+    finally:
+        connection.close()
+
+
 def image_tags(registry, ref):
     """Enumerate completely or refuse; anonymous pull tokens stay inside Registry."""
     target = ref['digest'] or ref['tag'] or 'latest'
@@ -54,7 +81,7 @@ def image_tags(registry, ref):
     host = REGISTRIES[ref['registry']][0]
     prefix = '/v2/' + ref['repository'] + '/tags/list'
     path, tags, seen = prefix + '?n=1000', [], set()
-    for _ in range(12):
+    for _ in range(MAX_PAGES):
         if path in seen:
             raise ValueError('image_tag_inventory_incomplete')
         seen.add(path)
@@ -103,6 +130,9 @@ def discover(host, tracking, *, inventory=None, registry_factory=Registry):
         if re.search(r'-before-[a-f0-9]{12}$', name):
             result.append(dict(item, status='delegated', reason='retained_rollback_container'))
             continue
+        if row.get('running') is False:
+            result.append(dict(item, status='delegated', reason='inactive_container_preserved'))
+            continue
         if host == 'home-core' and name in DELEGATED:
             result.append(dict(item, status='delegated', reason='existing_mcp_controller'))
             continue
@@ -114,6 +144,9 @@ def discover(host, tracking, *, inventory=None, registry_factory=Registry):
                 raise ValueError('source_pin_requires_review')
             ref = reference(row.get('image'))
             installed = version_tag(ref['tag'])
+            postgres = (ref['registry'], ref['repository']) == ('docker.io', 'library/postgres')
+            if postgres and re.fullmatch(r'(?:1[0-9]|[2-9][0-9])\.\d+-alpine', ref['tag'] or ''):
+                installed = version_tag(ref['tag'].replace('-alpine', '.0-alpine'))
             if installed is None:
                 raise ValueError('image_version_unproven')
             if not row.get('repo_digests') or row.get('os') != 'linux':
@@ -142,6 +175,45 @@ def discover(host, tracking, *, inventory=None, registry_factory=Registry):
                 raise ValueError('image_provenance_unavailable')
             item['installed'] = installed['version']
             channel = rule.get('tracked_tag')
+            if postgres:
+                # Official PostgreSQL 10+ uses major.patch releases. A bare
+                # major alias or a different distro never proves a version.
+                if tags is None:
+                    tags = image_tags(registry, ref)
+                    cache[key] = (registry, tags)
+                versions = [tuple(map(int, t.split('-')[0].split('.'))) for t in tags
+                            if re.fullmatch(r'(?:1[0-9]|[2-9][0-9])\.\d+-alpine', t)]
+                if not versions:
+                    raise ValueError('image_tag_inventory_incomplete')
+                current = installed['numbers'][:2]
+                newest = max((v for v in versions if v[0] == current[0]), default=None)
+                if not newest or current not in versions:
+                    raise ValueError('image_version_unproven')
+                item['installed'] = ref['tag'].split('-')[0]
+                proposed = newest if newest > current else max(versions)
+                if proposed > current:
+                    item.update(status='approval_required', reason='database_upgrade_requires_review',
+                                candidate='.'.join(map(str, proposed)))
+                else:
+                    item.update(status='current', reason='no_newer_stable_tag')
+                result.append(item)
+                continue
+            if host == 'home-core' and key[0] == 'ghcr.io' and key[1] in RELEASES:
+                published = published_tag(key[1])
+                latest = version_tag(published)
+                if (latest['numbers'] < installed['numbers'] or installed['suffix']
+                        or (latest['numbers'] == installed['numbers'] and published != ref['tag'])):
+                    raise ValueError('stable_channel_version_unproven')
+                tags = [published]
+                if key[1].startswith('immich-app/'):
+                    if registry.platform(ref, 'release', *platform) != registry.platform(ref, published, *platform):
+                        raise ValueError('stable_channel_version_unproven')
+            # Runtime sidecars follow the selected interpreter minor.
+            if key in {('docker.io', 'library/python'), ('docker.io', 'library/node')} and host == 'home-core':
+                if tags is None:
+                    tags = image_tags(registry, ref)
+                    cache[key] = (registry, tags)
+                tags = [tag for tag in tags if (v := version_tag(tag)) and v['numbers'][:2] == installed['numbers'][:2]]
             stable = registry.platform(ref, channel, *platform) if channel in STABLE_CHANNELS else None
             if stable == proof:
                 result.append(dict(item, status='current', reason='no_newer_stable_tag'))

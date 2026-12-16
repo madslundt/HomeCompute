@@ -20,6 +20,21 @@ NIXOS = re.compile(rf"(?:nixos-)?([0-9]{{2}})\.(05|11)(?:\.({NUMBER}))?\Z")
 DEBIAN = re.compile(r"(?:(0|[1-9][0-9]*):)?([0-9]+(?:\.[0-9]+)*)(?:-([0-9][A-Za-z0-9.+]*))?\Z")
 
 
+# Only these exact generated store names may accompany a verified lock-only
+# refresh. Arbitrary etc-*, units, source packages and new outputs stay held.
+CORE_GENERATED = frozenset({
+    '55-nixos-aslr-entropy.conf', 'X-Restart-Triggers-dbus-broker',
+    'X-Restart-Triggers-polkit', 'dbus-1', 'etc', 'etc-nix-registry.json',
+    'etc-os-release', 'hm_fontconfigconf.d10hmfonts.conf',
+    'home-configuration-reference-manpage', 'home-manager-files',
+    'home-manager-generation', 'home-manager-path', 'issue', 'nixos-version',
+    'shutdown-ramfs-contents.json', 'source', 'system-path', 'system-units',
+    'unit-dbus-broker.service', 'unit-generate-shutdown-ramfs.service',
+    'unit-home-manager-agent.service', 'unit-home-manager-mads.service',
+    'unit-polkit.service', 'user-environment', 'user-units',
+})
+
+
 class Decision(TypedDict):
     classification: str
     approval_required: bool
@@ -136,7 +151,14 @@ def classify_plan(plan: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(component, str) or not COMPONENT.fullmatch(component) or component in components:
             raise ValueError("unique finite component identifier required")
         components.add(component)
-        rows.append({**row, **classify_version(row["installed"], row["candidate"], row["scheme"])})
+        if row["scheme"] == "nix-generated":
+            if (target != "home-core" or component not in CORE_GENERATED
+                    or row["installed"] != row["candidate"] or row["installed"] != "generated"):
+                raise ValueError("unrecognized NixOS output")
+            result = decision("unchanged", "generated_output")
+        else:
+            result = classify_version(row["installed"], row["candidate"], row["scheme"])
+        rows.append({**row, **result})
     if operation == "fix":
         result = decision("review", "fix_requires_approval")
     elif any(row["classification"] == "review" for row in rows):

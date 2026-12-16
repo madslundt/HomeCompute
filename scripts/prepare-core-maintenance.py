@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 
+from infrastructure_update_policy import CORE_GENERATED
 from infrastructure_maintenance import ENV, NIX_SYSTEM, trusted_path, validate_plan
 
 NIX = '/run/current-system/sw/bin/nix'
@@ -106,7 +107,48 @@ def release(path):
     return match[1] if match else 'unknown'
 
 
-def changes(old_paths, new_paths, installed_system, candidate_system):
+def refresh_outputs(old_paths, new_paths):
+    """Match complete sets. Additions, removals and ambiguous versions fall
+    back to normal classification, including changes in kernel output count.
+    """
+    def groups(paths):
+        outputs = {}
+        for path in paths:
+            name = STORE.fullmatch(path)[1]
+            if name in CORE_GENERATED:
+                outputs.setdefault(name, set()).add(path)
+            elif re.fullmatch(r'linux-\d+\.\d+\.\d+(-modules)?', name):
+                outputs.setdefault('linux', set()).add(path)
+        return outputs
+
+    old, new = groups(old_paths), groups(new_paths)
+    rows = []
+    for name in sorted(old.keys() & new.keys()):
+        left, right = old[name], new[name]
+        if left == right or len(left) != len(right):
+            continue
+        if name == 'linux':
+            def kernel(paths):
+                names = [STORE.fullmatch(p)[1] for p in paths]
+                versions = {n.removeprefix('linux-').removesuffix('-modules') for n in names}
+                if len(versions) == 1 and sum(not n.endswith('-modules') for n in names) == 1:
+                    return versions.pop()
+            before, after = kernel(left), kernel(right)
+            if (not before or not after or before == after
+                    or before.rsplit('.', 1)[0] != after.rsplit('.', 1)[0]):
+                continue
+            rows.append(dict(component=name, scheme='semver', installed=before, candidate=after))
+        else:
+            rows.append(dict(component=name, scheme='nix-generated', installed='generated', candidate='generated'))
+        old_paths = old_paths - left
+        new_paths = new_paths - right
+    return old_paths, new_paths, rows
+
+
+def changes(old_paths, new_paths, installed_system, candidate_system, *, lock_refresh=False):
+    generated = []
+    if lock_refresh and release(installed_system) == release(candidate_system):
+        old_paths, new_paths, generated = refresh_outputs(old_paths, new_paths)
     old, new, uncertain = {}, {}, set()
     for paths, target, root in ((old_paths, old, installed_system), (new_paths, new, candidate_system)):
         for path in paths - {root}:
@@ -135,6 +177,7 @@ def changes(old_paths, new_paths, installed_system, candidate_system):
         if len(previous) > 256 or len(proposed) > 256:
             raise ValueError('ambiguous component versions exceed bounded review metadata')
         updates.append({'component': component, 'scheme': 'semver', 'installed': previous, 'candidate': proposed})
+    updates.extend(generated)
     if len(updates) > 4096:
         raise ValueError('entire closure change exceeds 4096 components; no subset is authorized')
     return updates, reasons
@@ -176,7 +219,7 @@ def activation_script(candidate):
     return script
 
 
-def prepare(candidate, *, host='home-core', runner=subprocess.run, clock=time.time):
+def prepare(candidate, *, host='home-core', runner=subprocess.run, clock=time.time, lock_refresh=False):
     if os.geteuid() != 0 or host != 'home-core':
         raise ValueError('root on home-core required')
     candidate = system_path(str(candidate))
@@ -188,7 +231,7 @@ def prepare(candidate, *, host='home-core', runner=subprocess.run, clock=time.ti
         raise ValueError('candidate is already active; reconcile profile separately')
     old = closure(read_command([NIX, 'path-info', '--offline', '--recursive', '--json', current], runner), current)
     new = closure(read_command([NIX, 'path-info', '--offline', '--recursive', '--json', candidate], runner), candidate)
-    updates, reasons = changes(old, new, current, candidate)
+    updates, reasons = changes(old, new, current, candidate, lock_refresh=lock_refresh)
     if profile != current:
         reasons.append('active_system_and_boot_profile_differ')
     checksum_argv = [CHECKSUM, str(script)]

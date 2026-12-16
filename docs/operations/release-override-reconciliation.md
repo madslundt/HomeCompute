@@ -37,7 +37,8 @@ The source pin retains that image from completed maintenance record
 `46d5a1a5e8f04650b56d3cc7a14b2224`.
 
 `scripts/reconcile-release-overrides.py` is an operator-only lifecycle for
-Piper, n8n, Homepage, Mattermost, and Immich Valkey. It requires a clean, root-owned exact release on `origin/master`
+Piper and the named Home Core services in `scripts/core_image_policy.py`. Use
+`--component mattermost-proxy` separately to bind its persistent Caddy runtime pin. It requires a clean, root-owned exact release on `origin/master`
 at `/srv/homecompute/releases/FULL_SHA` and runs only as root on home-core.
 It has no agent or network-facing entry point. The default only reads and plans:
 

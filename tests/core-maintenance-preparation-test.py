@@ -82,6 +82,27 @@ class ParsingTests(unittest.TestCase):
                        'glibc: unknown_version', 'rebuilt: artifact_changed_without_version_change'):
             self.assertIn(reason, reasons)
 
+    def test_lock_refresh_is_narrow_and_preserves_every_risky_change(self):
+        from infrastructure_update_policy import classify_plan
+        def system(root, version, prefix):
+            return {root, store('linux-' + version, prefix), store('linux-' + version + '-modules', prefix),
+                    store('linux-' + version + '-modules', 'c' if prefix == 'a' else 'd'),
+                    store('etc', prefix), store('home-manager-files', prefix), store('dbus-1', prefix)}
+        old = system(OLD, '6.18.67', 'a')
+        new = system(NEW, '6.18.68', 'b')
+        def routine(a, b, refresh=True):
+            rows, reasons = core.changes(a, b, OLD, NEW, lock_refresh=refresh)
+            policy = classify_plan(dict(target='home-core', operation='update', updates=rows))
+            return not reasons and policy['classification'] == 'routine'
+        self.assertTrue(routine(old, new))
+        self.assertFalse(routine(old, new, False))
+        for version in ('6.18.66', '6.19.0', '7.0.0'):
+            self.assertFalse(routine(old, system(NEW, version, 'b')))
+        for name in ('unit-unknown.service', 'etc-secrets.env', 'unknown', 'rebuilt-1.2.3'):
+            self.assertFalse(routine(old | {store(name)}, new | {store(name, 'b')}))
+        self.assertFalse(routine(old, new | {store('home-manager-files', 'e')}))
+        self.assertFalse(routine(old | {store('db-1.2.3')}, new | {store('db-2.0.0')}))
+
     def test_channel_changes_and_unrecognized_release_are_never_routine(self):
         self.assertEqual(core.release(OLD), '26.05')
         self.assertEqual(core.release(store('nixos-system-home-core-unstable')), 'unknown')

@@ -62,6 +62,19 @@ fi
 }
 git -C "$release" checkout --detach "$revision"
 [[ -z $(git -C "$release" status --porcelain --untracked-files=all) ]]
+# Preserve the exact automatic package refresh until its lock is in source.
+nix_guard=/var/lib/homecompute-host-maintenance/nixos/active.json
+if [[ -f "$nix_guard" ]]; then
+  python3 - "$nix_guard" "$release/flake.lock" <<'PYTHON'
+import hashlib, json, pathlib, sqlite3, sys
+record = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+with sqlite3.connect("file:/var/lib/homecompute-infrastructure-maintenance/plans.sqlite?mode=ro", uri=True) as db:
+    status = db.execute("SELECT status FROM plans WHERE id=?", (record['plan_id'],)).fetchone()
+if status != ('reconciled',) and (status != ('succeeded',) or
+        hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest() != record['sha256']):
+    raise SystemExit('Reconcile the maintained NixOS lock before full deployment.')
+PYTHON
+fi
 (cd /var/lib/homecompute && nixos-rebuild build --flake "$release#home-core")
 if ! nixos-rebuild switch --flake "$release#home-core"; then
   # A scheduled application-state backup may defer with TEMPFAIL (75) while
@@ -352,5 +365,8 @@ podwave_marker_tmp="/var/lib/homecompute/.podwave-deployed-revision-$revision"
 printf '%s\n' "$revision" > "$podwave_marker_tmp"
 chmod 0644 "$podwave_marker_tmp"
 mv -f "$podwave_marker_tmp" /var/lib/homecompute/podwave-deployed-revision
+if [[ -f "$nix_guard" ]]; then
+  mv "$nix_guard" "$(dirname "$nix_guard")/reconciled-$revision-$(date +%s).json"
+fi
 printf 'Healthy deployment: %s\n' "$revision"
 printf 'Books importer is managed separately; this deployment does not reconcile it.\n'

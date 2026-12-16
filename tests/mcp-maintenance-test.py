@@ -47,6 +47,15 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.recipe(text, 'main; touch /tmp/unsafe')
 
+    def test_migration_and_incomplete_upstream_diffs_require_approval(self):
+        diff = {'status': 'ahead', 'merge_base_commit': {'sha': 'a' * 40}}
+        for files, held in [([], True), ([{'filename': 'src/tool.ts', 'changes': 5}], True),
+                            ([{'filename': 'db/001.sql'}], True),
+                            ([{'filename': 'src/tool.ts', 'patch': '+ALTER TABLE messages'}], True),
+                            ([{'filename': 'src/tool.ts', 'patch': '+return true'}], False)]:
+            with patch.object(m, 'fetch', return_value=dict(diff, files=files)):
+                self.assertEqual(m.migration_review('repo', 'a' * 40, 'b' * 40), held)
+
     def test_unknown_component_never_selects_an_upstream(self):
         with patch.object(m.urllib.request, 'urlopen') as request:
             for name in ('n8n', '--privileged', '../../aula-mcp', 'https://arbitrary.invalid/repo'):
@@ -193,10 +202,14 @@ class ExecutionTests(unittest.TestCase):
         environment = self.directory / 'automation.env'
         environment.write_text('FIXED=value')
         value = {'id': self.candidate_id, 'component': 'aula-mcp', 'image': self.value['image'],
-                 'env_sha256': hashlib.sha256(environment.read_bytes()).hexdigest(),
+                 'env_sha256': hashlib.sha256(environment.read_bytes()).hexdigest(), 'inbox_sha256': 'first',
                  'files': {'production.yaml': hashlib.sha256(compose.read_bytes()).hexdigest()}}
         (directory / 'candidate.json').write_text(json.dumps(value))
-        with patch.object(m, 'ENV_FILE', environment):
+        with patch.object(m, 'ENV_FILE', environment), patch.object(m, 'inbox_digest', return_value='first') as inbox:
+            inbox.return_value = 'rotated'
+            with self.assertRaisesRegex(ValueError, 'environment changed'):
+                m.Maintenance.candidate(self.helper, self.candidate_id)
+            inbox.return_value = 'first'
             self.assertEqual(m.Maintenance.candidate(self.helper, self.candidate_id)[1], value)
             environment.write_text('FIXED=changed')
             with self.assertRaisesRegex(ValueError, 'environment changed'):
@@ -207,6 +220,8 @@ class ExecutionTests(unittest.TestCase):
                 m.Maintenance.candidate(self.helper, self.candidate_id)
 
     def test_compose_hash_preflight_has_fixed_service_and_rejects_unknown_output(self):
+        args = self.helper.compose(self.directory)
+        self.assertEqual([args[i+1] for i, v in enumerate(args) if v == '--env-file'], [str(m.ENV_FILE), str(m.INBOX)])
         self.helper.run = lambda argv, timeout=30: ('aula-mcp ' + 'e' * 64 + '\n').encode()
         self.assertEqual(self.helper.config_hash(self.directory, 'aula-mcp'), 'e' * 64)
         self.helper.run = lambda argv, timeout=30: b'n8n wrong-hash\n'

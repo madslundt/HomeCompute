@@ -36,12 +36,13 @@ class ReconciliationTests(unittest.TestCase):
             pin = 'example.invalid/' + name + ':1.2.3@' + image
             path = self.source / env
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(key + '=' + pin + '\n')
+            with path.open('a') as stream:
+                stream.write(key + '=' + pin + '\n')
             self.images[pin] = {'Id': image}
             self.rows[name] = {'Id': str(i) * 64, 'Image': image,
                                'State': {'Running': True, 'Health': {'Status': 'healthy'}},
                                'Config': {'Image': pin}, 'HostConfig': {'RestartPolicy': {'Name': 'unless-stopped'}}, 'Mounts': []}
-            if 'mattermost' in name:
+            if key == 'MATTERMOST_IMAGE':
                 self.runtime.write_text('RETAINED_SETTING=value\nMATTERMOST_IMAGE=' + pin + '\n')
         services = self.source / 'deploy/homepage/config/services.yaml'
         services.parent.mkdir(parents=True)

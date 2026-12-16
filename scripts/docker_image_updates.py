@@ -259,7 +259,7 @@ ids=run(['docker','ps','--all','--format','{{.ID}}']).splitlines()
 if len(ids)>64 or any(not re.fullmatch('[a-f0-9]{12,64}',x) for x in ids): raise ValueError('container budget')
 rows=[]
 for cid in ids:
- c=json.loads(run(['docker','inspect','--format','{"container":{{json .Name}},"image":{{json .Config.Image}},"image_id":{{json .Image}}}',cid]))
+ c=json.loads(run(['docker','inspect','--format','{"container":{{json .Name}},"running":{{json .State.Running}},"image":{{json .Config.Image}},"image_id":{{json .Image}}}',cid]))
  c['container']=c['container'].lstrip('/')
  if not re.fullmatch('sha256:[a-f0-9]{64}',c['image_id']): raise ValueError('image identity')
  try:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deliver the nightly host update report summary to the operator webhook.
 
-Runs as ExecStartPost of the daily maintenance service. Without a configured
+Home Core sends a daily private Inbox receipt. Without a configured
 HTTPS webhook URL the summary is only printed to the service journal. Silence
 (a fully current report) sends nothing. A refused or failed delivery exits
 nonzero so the maintenance unit visibly fails. Report values are trusted only
@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import runpy
 import time
 import uuid
 from urllib.error import HTTPError, URLError
@@ -78,10 +79,67 @@ def post(url, body, secret=''):
         if not 200 <= response.status < 300:
             raise ValueError('webhook refused the report receipt: %d' % response.status)
 
+def inbox_summary(report, mcp):
+    summary = summary_counts(report['summary'])
+    errors = sum(summary.get(k, 0) for k in ('blocked', 'failed', 'uncertain'))
+    headline = (f"{summary.get('succeeded', 0)} updated, {summary.get('current', 0)} current, "
+                f"{summary.get('approval_required', 0)} need approval, {errors} failed or blocked, "
+                f"{summary.get('review', 0)} need review.")
+    lines = [headline]
+    for status in ('failed', 'uncertain', 'blocked', 'approval_required', 'succeeded', 'review'):
+        items = [i for i in report['items'] if i['status'] == status]
+        if not items:
+            continue
+        lines.extend(['', '## ' + status.replace('_', ' ').capitalize()])
+        for item in items[:50]:
+            name = item['component'].removeprefix('homecompute-').removesuffix('-1')
+            detail = item.get('reason', '').replace('_', ' ')
+            if 'candidate' in item and 'installed' in item:
+                detail = f"{item['installed']} → {item['candidate']} ({detail})"
+            lines.append(f"- {name} — {detail}")
+    if mcp:
+        lines.extend(['', '## Weekly MCP check · ' + mcp['generated_at'][:10]])
+        for row in mcp['components']:
+            lines.append(f"- {row['component']} — {row['status'].replace('_', ' ')}")
+    else:
+        lines.append('Weekly MCP report unavailable.')
+    lines.extend(['', 'Review held changes on home-core. Prepare a fresh plan for approval.'])
+    return headline, '\n'.join(lines)[:10000]
+
+
+def deliver_inbox(report):
+    if report['host'] != 'home-core':
+        raise ValueError('Inbox limited to Home Core')
+    helper = runpy.run_path(str(Path(__file__).with_name('certificate-maintenance.py')))
+    try:
+        path = Path('/var/lib/homecompute-mcp-maintenance-public/report.json')
+        info = path.lstat()
+        if info.st_uid or info.st_mode & 0o022 or not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+            raise ValueError('invalid MCP report')
+        mcp = json.loads(path.read_bytes())
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(mcp['generated_at'])).total_seconds()
+        if mcp['host'] != 'home-core' or not 0 <= age < 8 * 86400:
+            mcp = None
+    except (OSError, KeyError, TypeError, ValueError):
+        mcp = None
+    headline, body = inbox_summary(report, mcp)
+    receipt = helper['inbox']({
+        'action': 'ingest', 'title': 'Home Core updates · ' + report['generated_at'][:10],
+        'category': 'system', 'source': 'homecompute-host-update', 'priority': 'normal',
+        'recipients': {'type': 'users', 'user_ids': [helper['recipient']()]},
+        'send_push': True, 'push_summary': headline, 'body': body,
+        'external_id': 'home-core-' + report['generated_at'][:10],
+    })
+    if not receipt.get('id'):
+        raise RuntimeError('Inbox delivery was not confirmed')
+    print('Home Core daily summary confirmed by the owner Inbox')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', choices=('home-core', 'home-spark'), required=True)
     parser.add_argument('--report', type=Path, required=True)
+    parser.add_argument('--inbox', action='store_true')
     args = parser.parse_args(argv)
     url = os.environ.get('HOMECOMPUTE_HOST_UPDATE_WEBHOOK_URL', '')
     if url and not url.startswith('https://') or url != url.strip() or len(url) > 2048:
@@ -89,6 +147,10 @@ def main(argv=None):
     report = load_report(args.report)
     if report['host'] != args.host:
         raise ValueError('report host does not match the maintenance host')
+    if args.inbox:
+        deliver_inbox(report)
+        if not url:
+            return 0
     rows = attention_items(report['items'])
     summary = summary_counts(report['summary'])
     if not rows:

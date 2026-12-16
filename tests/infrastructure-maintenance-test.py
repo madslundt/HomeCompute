@@ -67,6 +67,35 @@ class MaintenanceTests(unittest.TestCase):
         path.chmod(0o600)
         return self.controller.register(path)
 
+    def test_refresh_guard_and_host_switch_are_bound_to_the_prechecked_lock(self):
+        lock = self.root / 'flake.lock'
+        lock.write_bytes(b'checked lock')
+        marker = self.root / 'active.json'
+        candidate = '/nix/store/' + 'a' * 32 + '-nixos-system-home-core-26.05.123'
+        checksum = '/run/current-system/sw/bin/sha256sum'
+        output = f'{digest(lock.read_bytes())}  {lock}\n'.encode()
+        value = plan()
+        value['prechecks'] = [{'argv': [checksum, str(lock)], 'stdout_sha256': digest(output)}]
+        value['steps'] = [['/run/current-system/sw/bin/nix-env', '--profile', '/nix/var/nix/profiles/system',
+                           '--set', candidate], [candidate + '/bin/switch-to-configuration', 'switch']]
+        receipt = self.register(value)
+        def run(argv, **kwargs):
+            if argv[0] == checksum:
+                return subprocess.CompletedProcess(argv, 0, output, b'')
+            self.assertEqual(json.loads(marker.read_text())['plan_id'], receipt['plan_id'])
+            return self.runner(argv, **kwargs)
+        self.controller.runner = run
+        with mock.patch.object(maintenance, 'NIX_GUARD', marker), \
+             mock.patch.object(maintenance, 'STAGED_LOCK') as pattern, \
+             mock.patch.object(maintenance, 'trusted_path', side_effect=lambda path, *a, **k: Path(path)):
+            pattern.fullmatch.side_effect = lambda path: path == str(lock)
+            self.assertEqual(self.controller.run(receipt['plan_id'])['status'], 'succeeded')
+            self.assertEqual(self.calls[1][0][0], '/run/current-system/sw/bin/systemd-run')
+            self.assertEqual(self.calls[1][0][-2:], value['steps'][1])
+            lock.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'staged flake lock changed'):
+                maintenance.guard_refresh(receipt['plan_id'], value, candidate)
+
     def test_routine_single_attempt_never_auto_runs_on_register(self):
         receipt = self.register()
         self.assertEqual([], self.calls)

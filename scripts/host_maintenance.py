@@ -61,7 +61,7 @@ def held_attempt(controller, attempts, component, kind):
     previous = attempts.get(component, {})
     if previous.get('status') not in {'executing', 'failed', 'uncertain'}:
         return False
-    if kind != 'docker':
+    if kind != 'docker' and component != 'nixos':
         return True
     try:
         receipt = controller.status(previous['plan_id'])
@@ -69,6 +69,10 @@ def held_attempt(controller, attempts, component, kind):
         return True
     policy = receipt.get('policy', {})
     updates = policy.get('updates', [])
+    if component == 'nixos':
+        return not (receipt.get('status') == 'reconciled' and policy.get('target') == 'home-core'
+                    and policy.get('operation') == 'update' and updates
+                    and updates[0].get('component') == 'nixos-system')
     return not (
         receipt.get('status') == 'reconciled'
         and policy.get('operation') == 'update'
@@ -115,7 +119,7 @@ def _package_rows(host, controller, attempts, check_only):
     if host == 'home-core':
         if check_only:
             return [{'component': 'nixos', 'kind': 'packages', 'status': 'available', 'reason': 'candidate_build_on_scheduled_run'}]
-        if attempts.get('nixos', {}).get('status') in {'executing', 'failed', 'uncertain'}:
+        if held_attempt(controller, attempts, 'nixos', 'packages'):
             return [{'component': 'nixos', 'kind': 'packages', 'status': 'blocked', 'reason': 'operator_reconciliation_required'}]
         try:
             from core_update_build import prepare
@@ -171,6 +175,14 @@ def package_rows(host, controller, attempts, check_only):
     return rows
 
 
+def eligible_image(item):
+    from core_image_policy import routine_image
+    from docker_image_updates import reference
+    from infrastructure_update_policy import classify_version
+    return (routine_image(item['component'], reference(item['candidate_ref']))
+            and classify_version(item['installed'], item['candidate'], 'semver')['classification'] == 'routine')
+
+
 def docker_rows(host, controller, attempts, tracking, check_only):
     import docker_maintenance
     rows = []
@@ -181,7 +193,9 @@ def docker_rows(host, controller, attempts, tracking, check_only):
         if held_attempt(controller, attempts, name, 'docker'):
             rows.append({'component': name, 'kind': 'docker', 'status': 'blocked', 'reason': 'operator_reconciliation_required'})
             continue
-        if check_only:
+        if host == 'home-core' and not eligible_image(item):
+            rows.append(public_item(dict(item, status='approval_required', reason='migration_or_service_review_required')))
+        elif check_only:
             rows.append(public_item(item))
         else:
             try:

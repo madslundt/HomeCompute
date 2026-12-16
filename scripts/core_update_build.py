@@ -180,7 +180,15 @@ def prepare(controller, output):
     current = helper.resolved_system(command(controller, [READLINK, '-f', ACTIVE]).stdout)
     if candidate == current:
         raise ValueError('no NixOS package updates')
-    plan, reasons = helper.prepare(candidate, runner=controller.runner, clock=controller.clock)
+    plan, reasons = helper.prepare(candidate, runner=controller.runner, clock=controller.clock,
+                                   lock_refresh=lock_hash != hashlib.sha256(file_bytes(source / 'flake.lock')).hexdigest())
+    if not plan.get('prechecks'):
+        raise ValueError('missing NixOS prechecks')
+    # Bind the retained lock to this exact plan, including later approved runs.
+    lock_path = str(stage / 'flake.lock')
+    proof = hashlib.sha256(f'{lock_hash}  {lock_path}\n'.encode()).hexdigest()
+    plan['prechecks'].append({'argv': [helper.CHECKSUM, lock_path], 'stdout_sha256': proof})
+    helper.validate_plan(plan)
     helper.write_plan(output, plan)
     return {'plan_file': str(output), 'plan_written': True, 'candidate': candidate,
             'source_pinned_sha': source.name, 'staged_lock_sha256': lock_hash,

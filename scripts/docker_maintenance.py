@@ -22,6 +22,7 @@ import time
 from urllib.parse import quote, urlencode
 import uuid
 
+from core_image_policy import routine_image
 import docker_maintenance_backup as backup
 from docker_image_updates import Registry, reference
 from infrastructure_maintenance import canonical, root_json, trusted_path
@@ -269,7 +270,8 @@ class Maintenance:
         record = self.load(identity)
         return {'schema_version': 1, 'policy': {'operation': 'update', 'target': self.host, 'updates': [
             {'component': record['container'], 'scheme': 'semver', 'installed': record['installed_version'],
-             'candidate': record['candidate_version']}]}, 'requires_approval': bool(record['reasons']),
+             'candidate': record['candidate_version']}]}, 'requires_approval': bool(record['reasons']) or (
+                self.host == 'home-core' and not routine_image(record['container'], reference(record['candidate']))),
             'prechecks': [{'argv': [COMMAND, 'snapshot', identity],
                            'stdout_sha256': hashlib.sha256((canonical(self.snapshot(identity)) + '\n').encode()).hexdigest()}],
             'steps': [[COMMAND, 'apply', identity]], 'postchecks': [[COMMAND, 'verify', identity]],

@@ -189,6 +189,13 @@ must be configured separately after restore validation. The initial 2 CPU /
 
 ## Aula MCP
 
+The weekly maintenance builder loads both Compose env files in production order.
+It verifies the SOPS Inbox file by hash and checks the resource limits even on
+a no-change week. If a patch fails, rebase it on the pinned upstream commit,
+check both patches in order and reinstall the
+[reviewed maintenance bundles](../../docs/homecompute-operations.md#home-core-automatic-maintenance).
+Keep migrations and incomplete upstream evidence behind root approval.
+
 The Aula image uses upstream v1.9.0. The local patches preserve the underscore
 tool names used by n8n, guardian presence reads, and bounded attachment
 extraction. The upstream profile-context implementation now covers the
