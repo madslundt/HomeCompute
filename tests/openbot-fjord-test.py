@@ -33,6 +33,8 @@ class TestFjord(unittest.TestCase):
         for n in range(15, 22):
             action = fjord.run("status", DAY.replace(day=n))
             self.assertEqual(action.startswith("FETCH "), 16 <= n <= 20)
+            if action.startswith("FETCH "):
+                self.assertIn("Sender: creditinvoice@banknorwegian.dk", action)
 
     def test_duplicate_and_rollover(self):
         self.pdf.write_bytes(b"%PDF-example")

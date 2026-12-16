@@ -67,7 +67,9 @@ def run(action, day):
         return "SKIP"
     path = ROOT / (month + ".pdf")
     if action == "status":
-        return ("STAGED " if path.exists() else "FETCH ") + str(path)
+        if path.exists():
+            return "STAGED " + str(path)
+        return f"FETCH {path}\nSender: creditinvoice@banknorwegian.dk"
     if action != "upload":
         raise ValueError("Unknown action")
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
