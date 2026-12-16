@@ -140,6 +140,8 @@ acquire_text_model_runtime_lock() {
   local expected_uid="${2:-0}"
   local allow_pending="${3:-false}"
   local pending_marker="${4:-/var/lib/homecompute-qwen27b-qualification/pending.json}"
+  local allow_qwen4_trial="${5:-false}"
+  local qwen4_trial=/var/lib/homecompute-qwen4-trial/previous-container
   local parent
   local fd
 
@@ -182,6 +184,11 @@ acquire_text_model_runtime_lock() {
   fi
   if [[ "$allow_pending" != true && ( -e "$pending_marker" || -L "$pending_marker" ) ]]; then
     printf 'A retained Qwen qualification recovery is pending; recover it before changing text runtimes\n' >&2
+    exec {fd}>&-
+    return 1
+  fi
+  if [[ "$allow_qwen4_trial" != true && ( -e "$qwen4_trial" || -L "$qwen4_trial" ) ]]; then
+    printf 'Restore the previous Qwen3.8 service before changing runtimes during the Qwen4 trial\n' >&2
     exec {fd}>&-
     return 1
   fi

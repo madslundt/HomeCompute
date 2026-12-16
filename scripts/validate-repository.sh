@@ -44,6 +44,7 @@ fi
 
 shell_files=(
   "$REPO_ROOT/scripts/setup-compute-flash-next.sh"
+  "$REPO_ROOT/scripts/setup-compute-qwen4-trial.sh"
   "$REPO_ROOT/scripts/prepare-qwen-image-comfyui-spark.sh"
   "$REPO_ROOT/scripts/lib/config.sh"
   "$REPO_ROOT/scripts/lib/podwave-backup.sh"

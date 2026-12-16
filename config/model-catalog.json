@@ -2,6 +2,21 @@
   "schema_version": 1,
   "catalog_version": "2026-11-03-whisper-cpp-large-v3",
   "runtime_profiles": {
+    "mia-qwen4-tensorfold": {
+      "family": "tensorfold-flashnext",
+      "image": "local image ID recorded after the pinned build",
+      "source_url": "https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark.git",
+      "source_revision": "9d5ad0d9143afea23876a37e557eddc2b4670fc4",
+      "cuda_build_image": "nvidia/cuda:13.0.2-devel-ubuntu24.04@sha256:450d11555d20ac8ebbbc13ebf17589c2bd42869171a90179ce7098b4a5e64c6a",
+      "cuda_runtime_image": "nvidia/cuda:13.0.2-base-ubuntu24.04@sha256:1ca86773be1716af6cfff3d2eb8cd10d4d9cac181931d1ee9be792d3e33c7322",
+      "zig_archive_sha256": "9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8",
+      "supported_protocols": [
+        "chat_completions"
+      ],
+      "capabilities": [
+        "chat"
+      ]
+    },
     "vllm-qwen": {
       "family": "vllm",
       "image": "nvcr.io/nvidia/vllm@sha256:d049bead397430803ac5b705d50094492f23782716677d746ab721e43f054cf6",
@@ -149,6 +164,31 @@
     }
   },
   "artifacts": {
+    "qwen4-35b-a3b-fp8": {
+      "upstream_model_id": "Qwen/Qwen4-35B-A3B-FP8",
+      "revision": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+      "tokenizer_revision": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+      "code_revision": "96ea0a8503cae69ab63ba4710bce595e50d2998e",
+      "license_id": "apache-2.0",
+      "provenance_url": "https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8",
+      "weight_format": "safetensors",
+      "quantization": "FP8",
+      "max_context_tokens": 1048576,
+      "runtime_profiles": [
+        "mia-qwen4-tensorfold"
+      ],
+      "capabilities": [
+        "chat"
+      ],
+      "qualification": {
+        "general": "candidate"
+      },
+      "drafter": {
+        "upstream_model_id": "RadixArk/Qwen4-35B-A3B-Dflash2",
+        "revision": "162f0a55c9d0649a91eaf7d4514df15f6c5c95c8",
+        "license_id": "apache-2.0"
+      }
+    },
     "qwen36-35b-a3b-nvfp4": {
       "upstream_model_id": "unsloth/Qwen3.6-35B-A3B-NVFP4",
       "revision": "739af1e7aac320af1682ed1e0cce369af4c5265d",
@@ -323,6 +363,27 @@
     }
   },
   "deployments": {
+    "qwen4-spark-trial": {
+      "artifact": "qwen4-35b-a3b-fp8",
+      "host_role": "compute-gb10",
+      "network_scope": "private_local",
+      "runtime_profile": "mia-qwen4-tensorfold",
+      "endpoint_env": "COMPUTE_QWEN4_TRIAL_BASE_URL",
+      "compute_host_port": 18440,
+      "served_model_name": "Qwen4-35B-FP8",
+      "context_tokens": 65536,
+      "concurrency": 2,
+      "lifecycle": "operator-on-demand",
+      "availability": "candidate",
+      "priority": 50,
+      "runtime_config": {
+        "kv_cache_dtype": "fp8",
+        "kv_page_tokens": 0,
+        "max_generation_tokens": 4096,
+        "prompt_cache_gib": 2,
+        "cuda_memory_limit_gib": 82
+      }
+    },
     "automation-spark-primary": {
       "artifact": "qwen36-35b-a3b-nvfp4",
       "host_role": "compute-gb10",

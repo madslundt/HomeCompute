@@ -34,6 +34,7 @@ RECIPES_DIR = MANAGER_ROOT / "recipes"
 LOCK_FILE = Path("/var/lock/homecompute-sparkrun-model-manager.lock")
 TEXT_RUNTIME_LOCK_FILE = Path("/run/homecompute-gb10-text-model/lock")
 QWEN_QUALIFICATION_PENDING = Path("/var/lib/homecompute-qwen27b-qualification/pending.json")
+QWEN4_TRIAL_ACTIVE = Path("/var/lib/homecompute-qwen4-trial/previous-container")
 WAIT_SECONDS = 1200
 SPARKRUN_CANDIDATES = (Path("/usr/local/bin/sparkrun"), Path("/root/.local/bin/sparkrun"))
 CACHE_HELPER = ROOT / "scripts/model-cache-integrity.py"
@@ -587,6 +588,8 @@ def main() -> int:
                 # single-resident qualification or another owner lifecycle.
                 lock_fd = acquire_text_runtime_lock()
                 try:
+                    if QWEN4_TRIAL_ACTIVE.exists() or QWEN4_TRIAL_ACTIVE.is_symlink():
+                        raise RequestError("qwen4_trial_active", "restore the previous Qwen3.8 service before changing runtimes")
                     response = {"ok": True, "data": dispatch(request)}
                 finally:
                     os.close(lock_fd)

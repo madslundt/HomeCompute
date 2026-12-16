@@ -216,3 +216,47 @@ read-only root filesystem and dropping every Linux capability.
 Changing an image, model, revision, tokenizer, template, parser, quantization,
 context, backend, adapter, voice, or decoding setting creates a new tuple that
 must pass the full qualification suite.
+
+## Qwen4 35B-A3B FP8 trial
+
+The [Qwen4 trial](https://github.com/madslundt/HomeCompute/issues/241) uses the
+standard Qwen FP8 checkpoint, RadixArk DFlash2, and the pinned MiaAI Lab
+TensorFold recipe. The [model catalog](../../config/model-catalog.json) records
+the model, recipe, CUDA images, and serving settings for the 64K, two-stream
+text profile. Port 18440 is bound to Spark loopback. The trial is an exclusive
+swap with the managed Flash-Next UltraFast container. Consumers of
+`automation-moe` will lose that backend while the trial is active.
+
+Run preparation as the Spark operator from the selected published release.
+The resumable Hugging Face snapshots and local image ID are stored under
+`~/.cache/homecompute/qwen4-spark-trial`. Allow at least 61 GB for weights
+plus space for the Docker build. Preparation leaves the serving containers
+running.
+
+```bash
+./scripts/setup-compute-qwen4-trial.sh prepare
+./scripts/setup-compute-qwen4-trial.sh status
+```
+
+Deploy the exact revision with the
+[HomeCompute release wrapper](../../docs/homecompute-operations.md#deploy-one-host).
+Once the workload is idle, activate from the Spark release using the host's
+interactive sudo. Both commands share the text-model lock. Activation
+records the previous container ID and restores it if Qwen4 startup or
+synthetic chat fails. Speech containers stay running.
+
+```bash
+sudo /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh activate
+/srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh smoke
+/srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh status
+```
+
+Use the Spark-local OpenAI-compatible endpoint at
+`http://127.0.0.1:18440/v1` with model `Qwen4-35B-FP8`. Restore the
+previous backend through the same release. If activation was interrupted,
+restore finishes recovery using the saved container ID without fetching
+artifacts.
+
+```bash
+sudo /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh restore
+```
