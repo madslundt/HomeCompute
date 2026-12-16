@@ -35,7 +35,7 @@ class FlashNextLifecycleTests(unittest.TestCase):
         self.assertEqual("qwen3", runtime["reasoning_parser"])
 
     def test_automation_trial_aliases_remain_candidates(self) -> None:
-        self.assertEqual("automation-flash-next-candidate", ROUTES["routes"]["automation-moe"]["deployments"][0])
+        self.assertEqual(["qwen4-spark-trial"], ROUTES["routes"]["automation-moe"]["deployments"])
         self.assertEqual("candidate", ROUTES["routes"]["automation-moe"]["state"])
         self.assertEqual("intentionally-stopped", CATALOG["deployments"]["automation-spark-primary"]["availability"])
 
@@ -54,7 +54,7 @@ class FlashNextLifecycleTests(unittest.TestCase):
         self.assertEqual(3, runtime["mtp"])
         self.assertEqual(65536, runtime["draft_vocab_size"])
         self.assertEqual("qwen3_xml", runtime["tool_call_parser"])
-        self.assertEqual("automation-flash-next-candidate", ROUTES["routes"]["automation-moe"]["deployments"][0])
+        self.assertNotIn("automation-flash-next-ultrafast-challenger", ROUTES["routes"]["automation-moe"]["deployments"])
 
     def test_shared_lifecycle_and_private_non_destructive_launcher_patch(self) -> None:
         self.assertIn("PROFILE=quality", SCRIPT)

@@ -32,8 +32,8 @@ class ModelRegistryTests(unittest.TestCase):
                                              'automation-moe-nvidia', 'automation-qualification')
                         if f'model_name: "{alias}"' in rendered]
         self.assertEqual(text_aliases, ['automation-moe'])
-        self.assertIn('openai/automation-qualification', rendered)
         automation = rendered.split('model_name: "automation-moe"', 1)[1].split("  - model_name:", 1)[0]
+        self.assertIn('openai/Qwen4-35B-FP8', automation)
         self.assertIn("      supports_reasoning: true\n", automation)
         self.assertEqual(1, rendered.count("supports_reasoning:"))
         self.assertNotIn('COMPUTE_HOME_BASE_URL', rendered)
@@ -310,7 +310,7 @@ class ModelRegistryTests(unittest.TestCase):
         self.assertEqual("qwen3_coder", runtime["tool_call_parser"])
         self.assertEqual("qwen3", runtime["reasoning_parser"])
         self.assertEqual("nvidia-open-model-license", artifact["license_id"])
-        self.assertEqual("automation-flash-next-candidate", ROUTES["routes"]["automation-moe"]["deployments"][0])
+        self.assertNotIn("automation-flash-next-candidate", ROUTES["routes"]["automation-moe"]["deployments"])
         self.assertEqual("candidate", ROUTES["routes"]["automation-moe"]["state"])
 
     def test_ultrafast_is_separate_unqualified_artifact_and_shared_qualification_contract(self) -> None:
@@ -381,6 +381,7 @@ class ModelRegistryTests(unittest.TestCase):
     def test_unqualified_candidate_cannot_be_promoted(self) -> None:
         catalog = copy.deepcopy(CATALOG)
         routes = copy.deepcopy(ROUTES)
+        routes["routes"]["automation-moe"]["deployments"] = ["automation-flash-next-candidate"]
         catalog["artifacts"]["qwen38-flash-next-nvfp4"]["qualification"]["automation"] = "candidate"
         catalog["deployments"]["automation-flash-next-candidate"]["availability"] = "active"
         catalog["deployments"]["automation-flash-next-candidate"]["lifecycle"] = "resident"
@@ -403,6 +404,7 @@ class ModelRegistryTests(unittest.TestCase):
     def test_local_route_cannot_select_intentionally_stopped_backend(self) -> None:
         catalog = copy.deepcopy(CATALOG)
         routes = copy.deepcopy(ROUTES)
+        routes["routes"]["automation-moe"]["deployments"] = ["automation-flash-next-candidate"]
         catalog["deployments"]["automation-flash-next-candidate"]["availability"] = "intentionally-stopped"
         routes["routes"]["automation-moe"]["state"] = "active"
         routes["routes"]["automation-moe"].pop("kind")
@@ -411,7 +413,7 @@ class ModelRegistryTests(unittest.TestCase):
 
     def test_local_only_route_cannot_select_cloud_deployment(self) -> None:
         catalog = copy.deepcopy(CATALOG)
-        catalog["deployments"]["automation-flash-next-candidate"]["network_scope"] = "cloud"
+        catalog["deployments"]["qwen4-spark-trial"]["network_scope"] = "cloud"
         with self.assertRaisesRegex(REGISTRY.RegistryError, "non-local deployment"):
             REGISTRY.validate(catalog, copy.deepcopy(ROUTES))
 
@@ -420,6 +422,7 @@ class ModelRegistryTests(unittest.TestCase):
         catalog["deployments"]["automation-flash-next-candidate"]["availability"] = "active"
         catalog["deployments"]["automation-flash-next-candidate"]["lifecycle"] = "cold-standby"
         routes = copy.deepcopy(ROUTES)
+        routes["routes"]["automation-moe"]["deployments"] = ["automation-flash-next-candidate"]
         routes["routes"]["automation-moe"].pop("kind")
         routes["routes"]["automation-moe"]["state"] = "active"
         with self.assertRaisesRegex(REGISTRY.RegistryError, "non-resident"):

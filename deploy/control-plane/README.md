@@ -399,7 +399,7 @@ It forwards only these `home-spark` loopback listeners:
 | Edge client | Host-side tunnel endpoint | Remote loopback destination |
 | --- | --- | --- |
 | LiteLLM `172.28.200.3` | `172.28.200.1:18003` | `127.0.0.1:8003` (Hviske HTTP transcription relay) |
-| LiteLLM `172.28.200.3` | `172.28.200.1:18005` | `127.0.0.1:18300` (Flash-Next behind the `automation-moe` alias) |
+| LiteLLM `172.28.200.3` | `172.28.200.1:18005` | `127.0.0.1:18400` (private proxy for `automation-moe`) |
 | LiteLLM `172.28.200.3` | `172.28.200.1:18007` | `127.0.0.1:8007` (Whisper Turbo transcription relay) |
 | LiteLLM `172.28.200.3` | `172.28.200.1:18006` | `127.0.0.1:8006` (Home Assistant fast model) |
 | Plapre relay `172.28.200.4` | `172.28.200.1:18201` | `127.0.0.1:10201` |
@@ -458,7 +458,10 @@ Its gateway uses `home-core.tail479ad.ts.net` on the Tailscale address, and
 Backups remain deferred by the operator. The restricted SSH transport is live
 for `automation-moe`, `home-fast`, Plapre, and Hviske. It forwards the
 `automation-moe` alias to Qwen3.8 Flash-Next on home-spark loopback port 18300;
-the listener is not exposed on the LAN. The Qwen3.8-27B endpoint remains
+the listener is not exposed on the LAN. The selected candidate is now
+Qwen4 35B-A3B FP8 when the
+[guarded Qwen4 switch](../compute-node/README.md#qwen4-35b-a3b-fp8-trial) has
+passed Spark checks and that revision has been applied to the gateway. The Qwen3.8-27B endpoint remains
 stopped.
 
 The release catalog includes local backends, explicit Codex ChatGPT subscription

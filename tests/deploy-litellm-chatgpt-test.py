@@ -16,6 +16,12 @@ SOURCE = (ROOT / DEPLOY.CONFIG).read_text()
 ASTRA = DEPLOY.subscription_entry(DEPLOY.MODEL_LIST.search(SOURCE)[0], "astra")[0]
 SOL = DEPLOY.subscription_entry(DEPLOY.MODEL_LIST.search(SOURCE)[0], "sol")[0]
 BASELINE = SOURCE.replace(ASTRA, "").replace(SOL, SOL.replace("gpt-6.2-sol", "gpt-6.1-sol"))
+FLASH_NEXT_SOURCE = SOURCE.replace(
+    'model: "openai/Qwen4-35B-FP8"', 'model: "openai/automation-qualification"', 1,
+)
+FLASH_NEXT_BASELINE = BASELINE.replace(
+    'model: "openai/Qwen4-35B-FP8"', 'model: "openai/automation-qualification"', 1,
+)
 
 
 class ChatGPTConfigTests(unittest.TestCase):
@@ -57,10 +63,10 @@ class ChatGPTConfigTests(unittest.TestCase):
         ])
 
     def test_reasoning_scope_preserves_the_rest_of_the_running_config(self):
-        baseline = BASELINE.replace("      supports_reasoning: true\n", "", 1)
-        expected = BASELINE
-        self.assertEqual(DEPLOY.render_automation_reasoning(baseline, SOURCE), expected)
-        self.assertEqual(DEPLOY.render_automation_reasoning(expected, SOURCE), expected)
+        baseline = FLASH_NEXT_BASELINE.replace("      supports_reasoning: true\n", "", 1)
+        expected = FLASH_NEXT_BASELINE
+        self.assertEqual(DEPLOY.render_automation_reasoning(baseline, FLASH_NEXT_SOURCE), expected)
+        self.assertEqual(DEPLOY.render_automation_reasoning(expected, FLASH_NEXT_SOURCE), expected)
 
     def test_reasoning_scope_skips_legacy_key_reconciliation(self):
         with patch.object(DEPLOY, "compose"), \
@@ -72,8 +78,8 @@ class ChatGPTConfigTests(unittest.TestCase):
         run.assert_not_called()
 
     def test_reasoning_scope_rejects_other_automation_changes(self):
-        baseline = SOURCE.replace("      supports_reasoning: true\n", "", 1)
-        for candidate in (baseline, SOURCE.replace("      timeout: 600", "      timeout: 321", 1)):
+        baseline = FLASH_NEXT_SOURCE.replace("      supports_reasoning: true\n", "", 1)
+        for candidate in (baseline, FLASH_NEXT_SOURCE.replace("      timeout: 600", "      timeout: 321", 1)):
             with self.subTest(candidate_has_flag="supports_reasoning: true" in candidate):
                 with self.assertRaisesRegex(ValueError, "reasoning support"):
                     DEPLOY.render_automation_reasoning(baseline, candidate)

@@ -559,7 +559,7 @@ class LocalOnlyControlPlaneTests(unittest.TestCase):
 
     def test_deployment_mappings_and_timeouts_are_capability_scoped(self) -> None:
         text = LITELLM.read_text(encoding="utf-8")
-        self.assertRegex(text, r'(?s)model_name: "automation-moe".*?openai/automation-qualification.*?timeout: 600')
+        self.assertRegex(text, r'(?s)model_name: "automation-moe".*?openai/Qwen4-35B-FP8.*?timeout: 600')
         for retired in ("automation", "home", "automation-moe-nvidia", "automation-qualification"):
             self.assertNotIn(f'model_name: "{retired}"', text)
         self.assertNotIn('model_name: "assistant-canary"', text)

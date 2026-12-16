@@ -98,7 +98,7 @@
       "minimum_context_tokens": 32768,
       "timeout_profile": "automation",
       "deployments": [
-        "automation-flash-next-candidate"
+        "qwen4-spark-trial"
       ],
       "kind": "candidate"
     },
