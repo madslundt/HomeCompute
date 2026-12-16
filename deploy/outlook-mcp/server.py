@@ -7,6 +7,7 @@ from pathlib import Path
 
 import authorize
 import invoice
+import drafts
 from openclaw_outlook import ACCOUNT, Outlook
 
 GATEWAY = "172.28.211.2"
@@ -27,6 +28,7 @@ TOOLS = [
          query={"type": "string", "minLength": 1, "maxLength": 200}),
     tool("thread", "Read up to ten messages with bounded plain-text bodies from a returned conversation.",
          thread_id={"type": "string", "minLength": 1, "maxLength": 1024, "pattern": "^[A-Za-z0-9_+=/-]+$"}),
+    drafts.TOOL,
 ]
 
 
@@ -35,18 +37,27 @@ def call(name, args):
     if definition is None:
         raise LookupError
     try:
-        if not isinstance(args, dict) or set(args) != set(definition["inputSchema"]["required"]):
+        schema = definition["inputSchema"]
+        if (not isinstance(args, dict) or not set(schema["required"]) <= set(args) <= set(schema["properties"])):
             raise ValueError
         state = authorize.status()["status"]
         if name == "status":
-            data = {"status": state, "access": "read-only", "mailbox_content_read": False}
+            enabled = state == "connected" and drafts.TOKEN.exists()
+            data = {"status": state, "access": "read-and-create-drafts" if enabled else "read-only",
+                    "mailbox_content_read": False, "drafts_enabled": enabled, "send_enabled": False}
         elif state != "connected":
             return {"isError": True, "content": [{"type": "text", "text": "Owner Microsoft sign-in required."}]}
+        elif name == "create_draft":
+            if not drafts.TOKEN.exists():
+                return {"isError": True, "content": [{"type": "text", "text": "Draft authorization required."}]}
+            data = drafts.create(args)
         else:
             authorize.check_client()
             data = Outlook(authorize.CLIENT).request(name, {"account": ACCOUNT, **args})
         return {"content": [{"type": "text", "text": json.dumps(data)}]}
-    except (ValueError, OSError, TypeError, KeyError, AttributeError):
+    except Exception:
+        if name == "create_draft":
+            return {"isError": True, "content": [{"type": "text", "text": "Draft unconfirmed. Check Drafts before retrying."}]}
         return {"isError": True, "content": [{"type": "text", "text": "Outlook read refused or unavailable."}]}
 
 
@@ -98,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401)
         lengths = self.headers.get_all("Content-Length", [])
         if ("Transfer-Encoding" in self.headers or len(lengths) != 1
-                or not re.fullmatch("[0-9]{1,5}", lengths[0]) or int(lengths[0]) > 16384
+                or not re.fullmatch("[0-9]{1,5}", lengths[0]) or int(lengths[0]) > (16384 if bank else 98304)
                 or self.headers.get_content_type() != "application/json"):
             return self.reply(400)
         try:

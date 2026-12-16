@@ -179,7 +179,9 @@ until their individual grants and workflows are migrated and verified.
 The [hosted Outlook MCP](../outlook-mcp/README.md) serves the owner's personal
 mailbox. Require both the dedicated LiteLLM grant and the Outlook relay bearer.
 Keep it outside `all-harness-mcps` and the public LAN tools. Microsoft sign-in
-and tokens stay with the isolated backend.
+and tokens stay with the isolated backend. The optional
+[create_draft tool](../outlook-mcp/README.md#owner-draft-creation) requires
+separate Microsoft consent and the owner draft grant. It cannot send mail.
 
 The separate `bankinvoice` alias exposes only `bankinvoice-sync` to a dedicated
 owner routine key with its own relay credential. Keep both Outlook aliases

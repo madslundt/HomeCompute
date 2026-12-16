@@ -2,6 +2,7 @@
 """Install the private Outlook backend or provision its separate LiteLLM owner key."""
 import argparse
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -15,8 +16,24 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE = Path("/srv/state/outlook-mcp")
 COMPOSE = ROOT / "deploy/outlook-mcp/compose.yaml"
 UID = 65532
+READ_POLICY = {"mcp_servers": ["outlook"],
+               "mcp_tool_permissions": {"outlook": ["status", "inbox", "search", "thread"]}}
 POLICY = {"mcp_servers": ["outlook"],
-          "mcp_tool_permissions": {"outlook": ["status", "inbox", "search", "thread"]}}
+          "mcp_tool_permissions": {"outlook": ["status", "inbox", "search", "thread", "create_draft"]}}
+
+
+def owner_key(keys, drafts):
+    path = STATE / "owner.key"
+    key = keys["read_key"](path)
+    desired, prior = (POLICY, READ_POLICY) if drafts else (READ_POLICY, POLICY)
+    if key:
+        digest = hashlib.sha256(key.encode()).hexdigest()
+        info = keys["api"]("/key/info", query={"key": digest})["info"]
+        if (info.get("object_permission") or {}).get("mcp_tool_permissions") == prior["mcp_tool_permissions"]:
+            # Require the exact existing owner key, route and grants before a change.
+            keys["provision_mcp_key"](path, "outlook-owner", prior)
+            keys["api"]("/key/update", body={"key": digest, "object_permission": desired})
+    keys["provision_mcp_key"](path, "outlook-owner", desired)
 
 
 def directory(path, uid):
@@ -73,7 +90,7 @@ def invoice_keys(keys):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["install", "key", "invoice-keys"])
+    parser.add_argument("action", choices=["install", "key", "invoice-keys", "draft-key"])
     args = parser.parse_args()
     if os.geteuid() or socket.gethostname() != "home-core":
         parser.error("Run as root on home-core")
@@ -96,7 +113,7 @@ def main():
             if args.action == "invoice-keys":
                 invoice_keys(keys)
                 return
-            keys["provision_mcp_key"](STATE / "owner.key", "outlook-owner", POLICY)
+            owner_key(keys, args.action == "draft-key")
             print("Verified dedicated Outlook MCP credential")
 
 

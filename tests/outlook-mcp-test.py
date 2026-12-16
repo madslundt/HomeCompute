@@ -8,7 +8,7 @@ import runpy
 import sys
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +25,7 @@ def load(name, file):
 
 
 auth = load("authorize", "scripts/setup-openclaw-outlook.py")
+drafts = load("drafts", "deploy/outlook-mcp/drafts.py")
 invoice = load("invoice", "deploy/outlook-mcp/invoice.py")
 mcp = load("outlook", "deploy/outlook-mcp/server.py")
 setup = runpy.run_path(str(ROOT / "scripts/setup-outlook-mcp.py"))
@@ -33,7 +34,7 @@ setup = runpy.run_path(str(ROOT / "scripts/setup-outlook-mcp.py"))
 class OutlookMCPTests(unittest.TestCase):
     def test_owner_policy_and_closed_catalog(self):
         names = [tool["name"] for tool in mcp.TOOLS]
-        self.assertEqual(names, ["status", "inbox", "search", "thread"])
+        self.assertEqual(names, ["status", "inbox", "search", "thread", "create_draft"])
         self.assertEqual(setup["POLICY"], {"mcp_servers": ["outlook"], "mcp_tool_permissions": {"outlook": names}})
         with patch.object(auth, "status") as status:
             for name in ("send", "delete", "begin", "poll", "move", "mark_read"):
@@ -107,6 +108,119 @@ class OutlookMCPTests(unittest.TestCase):
             finally:
                 httpd.shutdown()
                 thread.join()
+
+
+class DraftTests(unittest.TestCase):
+    args = {"subject": "Synthetic", "body": "Hello\nWorld"}
+    token = {"access_token": "private", "refresh_token": "synthetic",
+             "token_type": "Bearer", "expires_in": 3600, "scope": drafts.SCOPES}
+
+    def test_owner_policy_upgrades_and_rolls_back_only_after_verification(self):
+        for enabled in (True, False):
+            prior, desired = setup["READ_POLICY"], setup["POLICY"]
+            if not enabled:
+                prior, desired = desired, prior
+            keys = {"api": Mock(return_value={"info": {"object_permission": prior}}),
+                    "read_key": Mock(return_value="synthetic"), "provision_mcp_key": Mock()}
+            setup["owner_key"](keys, enabled)
+            calls = keys["provision_mcp_key"].call_args_list
+            self.assertEqual([x.args[2] for x in calls], [prior, desired])
+            self.assertTrue(all(x.args[:2] == (setup["STATE"] / "owner.key", "outlook-owner") for x in calls))
+            self.assertEqual(keys["api"].call_args.kwargs["body"]["object_permission"], desired)
+            keys["provision_mcp_key"].side_effect = RuntimeError
+            keys["api"].reset_mock()
+            with self.assertRaises(RuntimeError):
+                setup["owner_key"](keys, enabled)
+            self.assertEqual([x.args[0] for x in keys["api"].call_args_list], ["/key/info"])
+
+    def test_exact_post_no_external_content_or_send(self):
+        with patch.object(drafts, "access", return_value="secret"), patch.object(drafts, "build_opener") as build:
+            op = build.return_value.open
+            reply = op.return_value.__enter__.return_value
+            reply.status = 201
+            reply.read.return_value = b'{"id":"abc/123=", "isDraft":true, "body":"PRIVATE"}'
+            recipient = "owner+example@example.org"
+            self.assertEqual(drafts.create(dict(self.args, to=[recipient])), {"draft_id": "abc/123=", "is_draft": True})
+            req = op.call_args.args[0]
+            self.assertEqual((req.get_method(), req.full_url), ("POST", "https://graph.microsoft.com/v1.0/me/messages"))
+            self.assertEqual(json.loads(req.data), {"subject": "Synthetic", "body": {
+                "contentType": "Text", "content": self.args["body"]},
+                "toRecipients": [{"emailAddress": {"address": recipient}}]})
+            self.assertIsInstance(build.call_args.args[1], graph.NoRedirect)
+            self.assertEqual(drafts.message(self.args)["toRecipients"], [])
+            self.assertFalse(drafts.TOOL["annotations"]["readOnlyHint"])
+            self.assertFalse(drafts.TOOL["annotations"]["idempotentHint"])
+
+    def test_rejects_unexpected_fields_and_header_injection_before_access(self):
+        with patch.object(drafts, "access") as access:
+            for update in ({"subject": "to\r\nbcc: hidden"}, {"subject": " "}, {"body": ""},
+                           {"body": "a" * 8001}, {"to": ["x@y.z\nBcc: other"]}, {"to": ["a@b.com"] * 21},
+                           {"to": ["a@b.com", "A@b.com"]}, {"to": "a@b.com"}, {"to": [123]}, {"send": True},
+                           {"url": "https://other.invalid"}, {"from": "other"}, {"attachments": []},
+                           {"body": {"contentType": "HTML"}}, {"account": "other"}, {"id": "existing"}):
+                with self.assertRaises(ValueError):
+                    drafts.create(dict(self.args, **update))
+            access.assert_not_called()
+        with self.assertRaises(LookupError):
+            mcp.dispatch("tools/call", {"name": "create_draft", "arguments": self.args}, bank=True)
+
+    def test_no_retry_no_leak_on_uncertain_result(self):
+        with patch.object(auth, "status", return_value={"status": "connected"}), \
+                patch.object(drafts, "TOKEN"), patch.object(drafts, "access", return_value="secret"), \
+                patch.object(drafts, "build_opener") as build:
+            op = build.return_value.open
+            reply = op.return_value.__enter__.return_value
+            reply.status = 201
+            reply.read.return_value = b'{"id":"PRIVATE","isDraft":false}'
+            self.assertTrue(mcp.call("create_draft", self.args)["isError"])
+            op.side_effect = TimeoutError("PRIVATE")
+            result = mcp.call("create_draft", self.args)
+            self.assertTrue(result["isError"])
+            self.assertNotIn("PRIVATE", json.dumps(result))
+            self.assertEqual(op.call_count, 2)
+
+    def test_separate_consumers_permission_and_account_check(self):
+        token = drafts.issued(self.token)
+        with self.assertRaises(ValueError):
+            graph.validate_token_response(self.token)
+        for scope in (graph.SCOPES, "Mail.ReadWrite Mail.Send", "Mail.ReadWrite Files.Read",
+                      "Mail.ReadWrite.Shared", "Mail.ReadWrite User.Read", "https://other.invalid/Mail.ReadWrite"):
+            with self.assertRaises(ValueError):
+                drafts.issued(dict(self.token, scope=scope))
+        with patch.object(graph, "Outlook"), patch.object(graph, "_fetch", side_effect=[{"id":"abc"}, {"id":"xyz"}]), \
+                self.assertRaises(ValueError):
+            drafts.same_mailbox(token["access_token"])
+
+    def test_grant_and_refresh_are_separate_and_reject_broader_scopes(self):
+        with patch.object(auth, "check_client", return_value={"client_id": "synthetic"}), \
+                patch.object(auth, "status", return_value={"status": "connected"}), \
+                patch.object(auth, "poll_device", return_value=(self.token, {})), \
+                patch.object(drafts, "PENDING"), patch.object(drafts, "TOKEN") as path, \
+                patch.object(drafts, "same_mailbox") as compare, patch.object(graph, "atomic_json") as save:
+            path.exists.return_value = False
+            self.assertFalse(drafts.setup("poll")["send"])
+            compare.assert_called_once_with("private")
+            self.assertEqual(save.call_args.args[0], path)
+            expired = dict(save.call_args.args[1], expires_at=1)
+            with patch.object(graph, "private_json", return_value=expired), \
+                    patch.object(auth, "post", return_value=dict(self.token, scope="Mail.ReadWrite Mail.Send")) as post:
+                with self.assertRaises(ValueError):
+                    drafts.access()
+                self.assertEqual(post.call_args.args[1]["scope"], drafts.SCOPES)
+                save.assert_called_once()
+                post.return_value = self.token
+                self.assertEqual(drafts.access(), "private")
+                self.assertEqual(save.call_count, 2)
+
+    def test_disabled_drafts_leave_read_access_intact(self):
+        with patch.object(auth, "status", return_value={"status": "connected"}), \
+                patch.object(drafts, "TOKEN") as path, patch.object(drafts, "create") as create:
+            path.exists.return_value = False
+            state = json.loads(mcp.call("status", {})["content"][0]["text"])
+            self.assertEqual(state["access"], "read-only")
+            self.assertFalse(state["send_enabled"])
+            self.assertTrue(mcp.call("create_draft", self.args)["isError"])
+            create.assert_not_called()
 
 
 class InvoiceTests(unittest.TestCase):

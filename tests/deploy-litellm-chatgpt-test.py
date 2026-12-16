@@ -71,6 +71,15 @@ class ChatGPTConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 DEPLOY.render_fjord_access(READ_ONLY, candidate)
 
+    def test_draft_change_preserves_every_other_tool_and_grant(self):
+        prior = SOURCE.replace("read and create unsent drafts", "read-only").replace("thread, create_draft]", "thread]")
+        self.assertEqual(DEPLOY.render_drafts(prior, SOURCE), SOURCE)
+        for invalid in (SOURCE.replace("create_draft]", "create_draft, send]"),
+                        SOURCE.replace("outlook-owner", "all-harness-mcps"),
+                        SOURCE.replace("bank-invoice-routine", "outlook-owner"), SOURCE + "# unrelated"):
+            with self.assertRaises(ValueError):
+                DEPLOY.render_drafts(prior, invalid)
+
     def test_invoice_addition_does_not_change_any_existing_grant(self):
         entry = SOURCE[SOURCE.index("  bankinvoice:\n"):SOURCE.index("  dinero:\n")]
         prior = SOURCE.replace(entry, "")

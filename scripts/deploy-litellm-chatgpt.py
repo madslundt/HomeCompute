@@ -110,6 +110,19 @@ def verify_fjord_prior(baseline, prior):
         render_fjord_access(read_only, prior)
 
 
+def render_drafts(baseline, source):
+    before = """    description: Owner personal Outlook mailbox, read-only
+    allow_all_keys: false
+    available_on_public_internet: false
+    access_groups: [outlook-owner]
+    allowed_tools: [status, inbox, search, thread]
+"""
+    after = before.replace("read-only", "read and create unsent drafts").replace("thread]", "thread, create_draft]")
+    if baseline.count(before) != 1 or baseline.replace(before, after) != source:
+        raise ValueError("Expected only the private Outlook draft tool")
+    return source
+
+
 def render_invoice(baseline, source):
     entry = """  bankinvoice:
     url: http://outlook-mcp:18097/mcp/invoice
@@ -276,7 +289,8 @@ def install_config(path, text):
 
 
 def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
-           previous_fjord_revision=None, outlook_mcp=False, invoice_mcp=False, previous_outlook_revision=None):
+           previous_fjord_revision=None, outlook_mcp=False, invoice_mcp=False, previous_outlook_revision=None,
+           outlook_drafts=False, previous_invoice_revision=None):
     if os.geteuid() != 0 or socket.gethostname() != "home-core":
         raise ValueError("Run as root on home-core")
     with (STATE / "deploy.lock").open("a") as lock:
@@ -292,7 +306,9 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
             raise ValueError("The full-release marker and clean active checkout must agree")
 
         baseline = release / CONFIG
-        if invoice_mcp:
+        if outlook_drafts:
+            directory, render = "litellm-outlook-drafts", render_drafts
+        elif invoice_mcp:
             directory, render = "litellm-invoice-mcp", render_invoice
         elif outlook_mcp:
             directory, render = "litellm-outlook-mcp", render_outlook
@@ -303,8 +319,9 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
         else:
             directory, render = "litellm-chatgpt", render_aliases
         generated = STATE / directory / f"{base_revision}-{revision}.yaml"
+        extend_invoice = invoice_mcp or (outlook_drafts and previous_invoice_revision)
         if previous_fjord_revision:
-            if (not (fjord_mcp or outlook_mcp or (invoice_mcp and previous_outlook_revision))
+            if (not (fjord_mcp or outlook_mcp or (extend_invoice and previous_outlook_revision))
                     or not SHA.fullmatch(previous_fjord_revision) or previous_fjord_revision == revision):
                 raise ValueError("Expected a distinct prior Fjord rollout revision")
             prior = STATE / "litellm-fjord-mcp" / f"{base_revision}-{previous_fjord_revision}.yaml"
@@ -313,11 +330,18 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
             if fjord_mcp:
                 render = render_fjord_access
         if previous_outlook_revision:
-            if (not invoice_mcp or not SHA.fullmatch(previous_outlook_revision)
+            if (not extend_invoice or not SHA.fullmatch(previous_outlook_revision)
                     or previous_outlook_revision == revision):
                 raise ValueError("Expected a distinct prior Outlook rollout revision")
             prior = STATE / "litellm-outlook-mcp" / f"{base_revision}-{previous_outlook_revision}.yaml"
             render_outlook(baseline.read_text(), prior.read_text())
+            baseline = prior
+        if previous_invoice_revision:
+            if (not outlook_drafts or not SHA.fullmatch(previous_invoice_revision)
+                    or previous_invoice_revision == revision):
+                raise ValueError("Expected a distinct prior invoice rollout revision")
+            prior = STATE / "litellm-invoice-mcp" / f"{base_revision}-{previous_invoice_revision}.yaml"
+            render_invoice(baseline.read_text(), prior.read_text())
             baseline = prior
         container = inspection()
         current = mounted_source(container)
@@ -336,7 +360,7 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
         if desired != current:
             checksum = change_config(
                 release, current, desired, container["Image"],
-                reconcile_legacy_key=not (automation_reasoning or fjord_mcp or outlook_mcp or invoice_mcp),
+                reconcile_legacy_key=not (automation_reasoning or fjord_mcp or outlook_mcp or invoice_mcp or outlook_drafts),
             )
         print(f"LiteLLM {action} verified on host release {base_revision}")
         print(f"Source revision {revision}; mounted config SHA-256 {checksum}")
@@ -347,6 +371,8 @@ def main():
     parser.add_argument("action", choices=("apply", "rollback"))
     parser.add_argument("revision")
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--outlook-drafts", action="store_true", help="Add only the owner Outlook draft tool")
+    parser.add_argument("--previous-invoice-revision", help="Preserve the active scoped invoice rollout")
     scope.add_argument("--invoice-mcp", action="store_true", help="Apply only the restricted invoice MCP alias")
     parser.add_argument("--previous-outlook-revision", help="Preserve the active scoped Outlook rollout")
     scope.add_argument("--outlook-mcp", action="store_true",
@@ -363,6 +389,7 @@ def main():
     try:
         deploy(args.action, args.revision, automation_reasoning=args.automation_reasoning,
                fjord_mcp=args.fjord_mcp, outlook_mcp=args.outlook_mcp,
+               outlook_drafts=args.outlook_drafts, previous_invoice_revision=args.previous_invoice_revision,
                invoice_mcp=args.invoice_mcp, previous_outlook_revision=args.previous_outlook_revision,
                previous_fjord_revision=args.previous_fjord_revision)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

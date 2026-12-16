@@ -99,7 +99,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("allow_all_keys: false", outlook)
         self.assertIn("available_on_public_internet: false", outlook)
         self.assertIn("access_groups: [outlook-owner]", outlook)
-        self.assertIn("allowed_tools: [status, inbox, search, thread]", outlook)
+        self.assertIn("allowed_tools: [status, inbox, search, thread, create_draft]", outlook)
         self.assertNotIn("all-harness-mcps", outlook)
         self.assertNotIn("outlook", CADDY)
 

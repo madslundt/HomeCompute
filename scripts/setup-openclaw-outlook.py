@@ -122,11 +122,11 @@ def connected() -> dict[str, Any]:
     return result
 
 
-def check_pending(client: dict[str, Any]) -> dict[str, Any]:
-    pending = private_json(PENDING)
+def check_pending(client: dict[str, Any], path: Path, scopes: str) -> dict[str, Any]:
+    pending = private_json(path)
     keys = {'client_id', 'scope', 'device_code', 'user_code', 'verification_uri',
             'expires_at', 'interval', 'next_poll_at'}
-    if (set(pending) != keys or pending['client_id'] != client['client_id'] or pending['scope'] != SCOPES
+    if (set(pending) != keys or pending['client_id'] != client['client_id'] or pending['scope'] != scopes
             or pending['verification_uri'] not in {VERIFY, 'https://www.microsoft.com/link'}
             or not isinstance(pending['device_code'], str) or not 1 <= len(pending['device_code']) <= 8192
             or any(character.isspace() or ord(character) < 32 for character in pending['device_code'])
@@ -160,11 +160,15 @@ def begin() -> dict[str, Any]:
     client = check_client()
     if TOKEN.exists():
         return connected()
+    return begin_device(client, PENDING, SCOPES)
+
+
+def begin_device(client: dict[str, Any], path: Path, scopes: str) -> dict[str, Any]:
     now = time.time()
-    pending = check_pending(client) if PENDING.exists() else None
+    pending = check_pending(client, path, scopes) if path.exists() else None
     if pending is None or pending['expires_at'] <= now:
         endpoint = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode'
-        response = post(endpoint, {'client_id': client['client_id'], 'scope': SCOPES})
+        response = post(endpoint, {'client_id': client['client_id'], 'scope': scopes})
         if (response.get('error') or response.get('verification_uri') not in {VERIFY, 'https://www.microsoft.com/link'}
                 or not isinstance(response.get('device_code'), str) or not 1 <= len(response['device_code']) <= 8192
                 or any(character.isspace() or ord(character) < 32 for character in response['device_code'])
@@ -172,42 +176,24 @@ def begin() -> dict[str, Any]:
                 or type(response.get('expires_in')) is not int or not 1 <= response['expires_in'] <= 1800
                 or type(response.get('interval', 5)) is not int or not 1 <= response.get('interval', 5) <= 60):
             raise ValueError('Microsoft device authorization refused')
-        pending = {'client_id': client['client_id'], 'scope': SCOPES,
+        pending = {'client_id': client['client_id'], 'scope': scopes,
                    'device_code': response['device_code'], 'user_code': response['user_code'],
                    'verification_uri': response['verification_uri'], 'expires_at': now + response['expires_in'],
                    'interval': response.get('interval', 5), 'next_poll_at': now + response.get('interval', 5)}
-        atomic_json(PENDING, pending)
+        atomic_json(path, pending)
     return {'status': 'authorization-required', 'user_code': pending['user_code'],
             'verification_uri': pending['verification_uri'], 'expires_at': pending['expires_at'],
-            'permissions': 'Mail.Read', 'n8n_used': False}
+            'permissions': scopes.split('/')[-1], 'n8n_used': False}
 
 
 def poll() -> dict[str, Any]:
     client = check_client()
     if TOKEN.exists():
         return connected()
-    pending = check_pending(client)
+    response, pending = poll_device(client, PENDING, SCOPES)
+    if response is None:
+        return pending
     now = time.time()
-    if pending['expires_at'] <= now:
-        return {'status': 'expired'}
-    if pending['next_poll_at'] > now:
-        return {'status': 'authorization-pending', 'retry_after': max(1, int(pending['next_poll_at'] - now) + 1)}
-    pending['next_poll_at'] = now + pending['interval']
-    atomic_json(PENDING, pending)
-    response = post('https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
-                    {'client_id': client['client_id'], 'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
-                     'device_code': pending['device_code']})
-    error = response.get('error')
-    if error in {'authorization_pending', 'slow_down'}:
-        pending['interval'] = min(60, pending['interval'] + (5 if error == 'slow_down' else 0))
-        pending['next_poll_at'] = now + pending['interval']
-        atomic_json(PENDING, pending)
-        return {'status': 'authorization-pending', 'retry_after': pending['interval']}
-    if error:
-        pending['expires_at'] = min(pending['expires_at'], now)
-        pending['next_poll_at'] = min(pending['next_poll_at'], now)
-        atomic_json(PENDING, pending)
-        raise ValueError('Microsoft authorization refused or expired; start sign-in again')
     token = validate_token_response(response)
     try:
         atomic_json(TOKEN, token)
@@ -218,6 +204,33 @@ def poll() -> dict[str, Any]:
             atomic_json(PENDING, pending)
         raise
     return connected()
+
+
+def poll_device(client: dict[str, Any], path: Path, scopes: str) -> tuple[dict | None, dict]:
+    """Return a token response for the caller to validate, or a public wait state."""
+    pending = check_pending(client, path, scopes)
+    now = time.time()
+    if pending['expires_at'] <= now:
+        return None, {'status': 'expired'}
+    if pending['next_poll_at'] > now:
+        return None, {'status': 'authorization-pending', 'retry_after': max(1, int(pending['next_poll_at'] - now) + 1)}
+    pending['next_poll_at'] = now + pending['interval']
+    atomic_json(path, pending)
+    response = post('https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
+                    {'client_id': client['client_id'], 'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
+                     'device_code': pending['device_code']})
+    error = response.get('error')
+    if error in {'authorization_pending', 'slow_down'}:
+        pending['interval'] = min(60, pending['interval'] + (5 if error == 'slow_down' else 0))
+        pending['next_poll_at'] = now + pending['interval']
+        atomic_json(path, pending)
+        return None, {'status': 'authorization-pending', 'retry_after': pending['interval']}
+    if error:
+        pending['expires_at'] = min(pending['expires_at'], now)
+        pending['next_poll_at'] = min(pending['next_poll_at'], now)
+        atomic_json(path, pending)
+        raise ValueError('Microsoft authorization refused or expired; start sign-in again')
+    return response, pending
 
 
 def status() -> dict[str, Any]:

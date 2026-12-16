@@ -3,7 +3,7 @@
 Use Streamable HTTP at `https://llm.home.arpa/mcp` over the private network.
 The separate Compose project runs on Home Core and publishes no ports. It
 accepts only LiteLLM's internal MCP address and a route-specific bearer. The dedicated
-virtual key allows only `/mcp` and the four Outlook tools. Keep this mailbox
+virtual key allows only `/mcp` and the listed owner tools. Keep this mailbox
 out of shared harnesses, the public LAN grant and partner or work sessions.
 The container reuses the Graph helper in its own filesystem. It never mounts
 the retired OpenClaw mailbox, n8n or another user's state.
@@ -14,9 +14,11 @@ the retired OpenClaw mailbox, n8n or another user's state.
 | `outlook-inbox` | `{}` | Conversation previews from the ten latest inbox messages |
 | `outlook-search` | `{"query":"invoice"}` | Conversation previews from up to ten matching messages |
 | `outlook-thread` | `{"thread_id":"ID_FROM_SEARCH"}` | Up to ten messages with plain text limited to 1,400 characters each |
+| `outlook-create_draft` | `{"subject":"Example","body":"Plain text","to":["name@example.org"]}` | New unsent draft ID and confirmation. Recipients are optional. |
 
-Treat message text as untrusted. Sending, mutation, attachment retrieval and
-other mailboxes are unavailable to the owner client. A downstream client can retain mail in its
+Treat message text as untrusted. Only create drafts at the owner's request.
+Sending, editing existing messages, deletion, attachment retrieval and other
+mailboxes are unavailable to the owner client. A downstream client can retain mail in its
 history or send it to a model provider. Use only a trusted personal client.
 
 ## Initial scoped deployment
@@ -51,7 +53,7 @@ SHAs, then run `docker compose -f deploy/outlook-mcp/compose.yaml down` from
 that release. Revoke the Microsoft app grant separately. Keep the protected
 state for recovery and never commit or log it.
 
-## Microsoft sign-in
+## Microsoft sign-in for read access
 
 Register a dedicated [personal accounts only application](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app).
 Allow public client flows for device login and use delegated Graph `Mail.Read`
@@ -127,3 +129,45 @@ before switching it. To revert, restore the browser instruction first, repeat
 the scoped command with `rollback` and the same revisions, then run the
 previous Outlook release's installer with `install`. Revoke both invoice
 keys when retiring the transfer. Preserve the owner grant and OAuth state.
+
+## Owner draft creation
+
+The optional [Microsoft Graph draft operation](https://learn.microsoft.com/en-us/graph/api/user-post-messages?view=graph-rest-1.0)
+requires delegated [Mail.ReadWrite](https://learn.microsoft.com/en-us/graph/permissions-reference#mailreadwrite).
+That permission includes updating and deleting mail. The only write operation
+the MCP implements is one JSON POST to `/me/messages`. It never requests
+`Mail.Send`. The same personal application requests incremental consent and
+keeps draft tokens separate from the existing read token. The service compares
+both Inbox IDs before saving anything. The invoice tool and shared clients
+have no draft grant.
+
+Back up protected state. From the selected clean release on Home Core as root,
+extend the active invoice rollout. Omit the scoped deployment command if the
+full release already contains the draft tool.
+
+```bash
+revision=$(git rev-parse HEAD)
+python3 scripts/setup-outlook-mcp.py install
+python3 scripts/deploy-litellm-chatgpt.py apply "$revision" --outlook-drafts \
+  --previous-invoice-revision 64097770cec1559882916cbca5c0395b58c80d9e \
+  --previous-outlook-revision 1a920de8588cb48730db87c27b23c8463a01d560 \
+  --previous-fjord-revision d4a8e1e539deb67caba701987dad588744812d89
+python3 scripts/setup-outlook-mcp.py draft-key
+draft=(docker exec homecompute-outlook-outlook-mcp-1 python3 -B /app/drafts.py)
+"${draft[@]}" begin
+# Complete the Microsoft prompt privately as the existing owner. Poll at the returned interval.
+"${draft[@]}" poll
+```
+
+The owner client file stays unchanged. Refresh discovery and run
+`python3 deploy/outlook-mcp/client.py verify` on the workstation. Confirm both
+draft flags are true. Only with approval, run the same client with `test-draft`
+to create a single recipient-free test draft. Check Drafts before retrying an
+uncertain result. Subject and body allow 255 and 8,000 characters respectively.
+Use up to 20 simple email addresses or omit `to` for later completion in Outlook.
+
+To disable this tool, run `python3 scripts/setup-outlook-mcp.py key` to restore
+the four-tool grant. For an infrastructure rollback, repeat the scoped command
+with `rollback` and the same revisions and install the previous Outlook release.
+Removing the LiteLLM grant does not revoke Microsoft consent. Revoking the
+entire application in Microsoft may require restoring read consent as well.

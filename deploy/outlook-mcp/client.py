@@ -40,7 +40,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def verify():
+def verify(*, test_draft=False):
     info = CONFIG.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("Private client file required")
@@ -65,11 +65,14 @@ def verify():
     rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                        "clientInfo": {"name": "owner-check", "version": "1"}}, headers)
     tools = {item["name"] for item in rpc("tools/list", {}, headers)["tools"]}
-    if tools != expected:
+    if tools not in (expected, expected | {"outlook-create_draft"}):
         raise ValueError("Unexpected tool list")
     params = {"name": "outlook-status", "arguments": {}}
     result = rpc("tools/call", params, headers)
-    state = json.loads(result["content"][0]["text"])["status"]
+    details = json.loads(result["content"][0]["text"])
+    state = details["status"]
+    if details["send_enabled"] is not False:
+        raise ValueError("Unexpected send capability")
     if state not in {"application-registration-required", "authorization-required", "connected"}:
         raise ValueError("Unknown connection state")
     for credentials in ({}, {"Authorization": headers["Authorization"]}):
@@ -81,16 +84,28 @@ def verify():
         else:
             if not denied.get("isError"):
                 raise ValueError("Unexpected access to Outlook")
-    print("Verified four owner tools and denied incomplete credentials. Outlook status:", state)
+    granted = "outlook-create_draft" in tools
+    print("Verified owner tools and denied incomplete credentials. Outlook status:", state,
+          "Draft tool listed:", granted, "Draft grant configured:", details["drafts_enabled"])
+    if test_draft:
+        if not granted or not details["drafts_enabled"] or state != "connected":
+            raise ValueError("Missing draft grant")
+        result = rpc("tools/call", {"name": "outlook-create_draft", "arguments": {
+            "subject": "HomeCompute draft test", "body": "Unsent test draft. Safe to discard."}}, headers)
+        draft = json.loads(result["content"][0]["text"])
+        if result.get("isError") or draft.get("is_draft") is not True or not draft.get("draft_id"):
+            raise ValueError("Draft unconfirmed")
+        print("Created one unsent test draft with no recipients.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["install", "verify"])
+    parser.add_argument("operation", choices=["install", "verify", "test-draft"])
     try:
-        if parser.parse_args().operation == "install":
+        operation = parser.parse_args().operation
+        if operation == "install":
             install()
         else:
-            verify()
+            verify(test_draft=operation == "test-draft")
     except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as error:
-        raise SystemExit(f"Outlook client operation failed ({type(error).__name__}). Check private setup.") from None
+        raise SystemExit(f"Outlook client operation failed ({type(error).__name__}). Check private setup and Drafts before retrying.") from None

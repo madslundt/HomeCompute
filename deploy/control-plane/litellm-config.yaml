@@ -1070,11 +1070,11 @@ mcp_servers:
     url: http://outlook-mcp:18097/mcp
     transport: http
     auth_type: oauth_delegate
-    description: Owner personal Outlook mailbox, read-only
+    description: Owner personal Outlook mailbox, read and create unsent drafts
     allow_all_keys: false
     available_on_public_internet: false
     access_groups: [outlook-owner]
-    allowed_tools: [status, inbox, search, thread]
+    allowed_tools: [status, inbox, search, thread, create_draft]
   bankinvoice:
     url: http://outlook-mcp:18097/mcp/invoice
     transport: http
