@@ -65,6 +65,29 @@ The selected route stays within HomeCompute's existing local inference
 gateway. Model requests can include project content; keep only source approved
 for the local gateway in this workspace.
 
+## Headless Blender
+
+The Home Core release supplies the pinned Nixpkgs Blender package to the
+`mads` and `agent` login environments and to OpenCode's command path. Ask
+OpenCode to write a `bpy` script in the active project and run it with Blender's
+Python interpreter. Keep the script and any exported meshes, `.blend` files,
+or preview images inside the project directory.
+
+```bash
+blender --version
+blender --background --factory-startup --disable-autoexec --offline-mode \
+  --threads 2 --python-exit-code 1 --python ./scene.py
+```
+
+Use CPU Cycles for small previews and select the CPU device explicitly in
+render scripts. A two-thread render is a starting point for the shared host.
+Use trusted scripts and assets. The script passed to `--python` executes with
+OpenCode's existing filesystem and network permissions.
+
+After deployment, run `blender --version` from an authenticated OpenCode
+workspace and render a small preview into that workspace. Check that the
+preview opens and that the script reports errors with a nonzero exit status.
+
 ## Operations
 
 Check service and tailnet route state with:

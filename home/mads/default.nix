@@ -11,6 +11,7 @@
 
     packages = with pkgs; [
       bat
+      blender
       eza
       fd
       htop

@@ -61,7 +61,7 @@ in
       wants = [ "network-online.target" ];
       after = [ "network-online.target" "sops-nix.service" ];
       unitConfig.ConditionPathExists = "${cfg.stateDirectory}/litellm.env";
-      path = with pkgs; [ bash coreutils curl git jq nodejs python3 ripgrep ];
+      path = with pkgs; [ bash blender coreutils curl git jq nodejs python3 ripgrep ];
       serviceConfig = {
         Type = "simple";
         User = "agent";

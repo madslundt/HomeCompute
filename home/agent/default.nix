@@ -111,6 +111,7 @@ in
     packages = with pkgs; [
       bat
       agentSession
+      blender
       eza
       fd
       fzf
