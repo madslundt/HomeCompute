@@ -8,7 +8,8 @@ from pathlib import Path
 import authorize
 import invoice
 import drafts
-from openclaw_outlook import ACCOUNT, Outlook
+from openclaw_outlook import ACCOUNT
+from drafts import HostedRead as Outlook
 
 GATEWAY = "172.28.211.2"
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")

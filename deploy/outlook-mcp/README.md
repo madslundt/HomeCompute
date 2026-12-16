@@ -136,10 +136,21 @@ The optional [Microsoft Graph draft operation](https://learn.microsoft.com/en-us
 requires delegated [Mail.ReadWrite](https://learn.microsoft.com/en-us/graph/permissions-reference#mailreadwrite).
 That permission includes updating and deleting mail. The only write operation
 the MCP implements is one JSON POST to `/me/messages`. It never requests
-`Mail.Send`. The same personal application requests incremental consent and
-keeps draft tokens separate from the existing read token. The service compares
-both Inbox IDs before saving anything. The invoice tool and shared clients
-have no draft grant.
+`Mail.Send`. The same personal application requests incremental consent.
+Drafts have a separate credential file. The service compares both Inbox IDs
+before saving anything. The invoice tool and shared clients have no draft grant.
+
+Microsoft can return both `Mail.Read` and `Mail.ReadWrite` when refreshing
+`Mail.Read` after consent. Only the hosted reader accepts that combination
+with a validated draft grant. It keeps the combined access token in memory
+and persists the rotated refresh credential with the old access token marked
+expired. The invoice and mailbox read methods remain GET-only. The shared
+OpenClaw reader continues to reject all write permissions. Verify a fresh
+read after a backend restart and verify owner discovery separately.
+
+For a backend-only upgrade, run `python3 scripts/setup-outlook-mcp.py install`
+from the selected published release on Home Core. Keep the existing scoped
+LiteLLM mount when its configuration is unchanged.
 
 Back up protected state. From the selected clean release on Home Core as root,
 extend the active invoice rollout. Omit the scoped deployment command if the

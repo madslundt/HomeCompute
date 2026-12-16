@@ -54,13 +54,56 @@ def issued(response, previous=None):
                      "expires_at": time.time() + response["expires_in"]})
 
 
-def same_mailbox(access):
+class HostedRead(graph.Outlook):
+    """Fixed GET operations. Only this hosted client handles incremental consent."""
+    _lock = threading.Lock()
+    _session = None
+
+    def _access(self, rejected=None):
+        if not TOKEN.exists():
+            return super()._access(rejected)
+        return self.owner_access(graph.private_json(TOKEN), rejected)
+
+    def owner_access(self, grant, rejected=None):
+        # A personal account can return the union of consented mail scopes even
+        # when refreshing only Mail.Read. Never put that access token in the
+        # read-only token file or weaken the shared OpenClaw scope validator.
+        validate(grant)
+        with self._lock:
+            original = graph._token(graph.private_json(self.token_path))
+            refresh = original["refresh_token"]
+            cached = HostedRead._session
+            if cached and cached["refresh_token"] == refresh:
+                current = cached
+            else:
+                current = original
+            if current["expires_at"] > time.time() + 60 and current["access_token"] != rejected:
+                return current["access_token"]
+            response = authorize.post(self.token_endpoint, {
+                "client_id": self.client_id, "grant_type": "refresh_token",
+                "refresh_token": refresh, "scope": graph.SCOPES})
+            scopes = {s.removeprefix("https://graph.microsoft.com/") for s in response["scope"].split()}
+            if {"Mail.Read", "Mail.ReadWrite"} <= scopes:
+                current = issued(response, refresh)
+                # Retain the rotated refresh credential, mark the old read
+                # access token expired and cache the combined one only in RAM.
+                graph.atomic_json(self.token_path, dict(original, expires_at=0,
+                                                       refresh_token=current["refresh_token"]))
+                HostedRead._session = current
+            else:
+                current = graph.validate_token_response(response, refresh)
+                graph.atomic_json(self.token_path, current)
+                HostedRead._session = None
+            return current["access_token"]
+
+
+def same_mailbox(grant):
     def inbox(token):
         req = Request("https://graph.microsoft.com/v1.0/me/mailFolders/inbox?$select=id",
                       headers={"Authorization": "Bearer " + token})
         return graph._fetch(req)["id"]
-    owner = inbox(graph.Outlook(authorize.CLIENT)._access())
-    if not graph.IDENTITY.fullmatch(owner) or owner != inbox(access):
+    owner = inbox(HostedRead(authorize.CLIENT).owner_access(grant))
+    if not graph.IDENTITY.fullmatch(owner) or owner != inbox(grant["access_token"]):
         raise ValueError
 
 
@@ -78,7 +121,7 @@ def setup(operation):
             return state
         PENDING.unlink()
         token = issued(response)
-        same_mailbox(token["access_token"])
+        same_mailbox(token)
         graph.atomic_json(TOKEN, token)
     return {"status": "connected", "permissions": "Mail.ReadWrite", "send": False}
 
@@ -93,10 +136,10 @@ def access():
                                       {"client_id": client["client_id"], "grant_type": "refresh_token",
                                        "refresh_token": refresh, "scope": SCOPES})
             token = issued(response, refresh)
-            same_mailbox(token["access_token"])
+            same_mailbox(token)
             graph.atomic_json(TOKEN, token)
         else:
-            same_mailbox(token["access_token"])
+            same_mailbox(token)
         return token["access_token"]
 
 

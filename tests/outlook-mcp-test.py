@@ -187,9 +187,9 @@ class DraftTests(unittest.TestCase):
                       "Mail.ReadWrite.Shared", "Mail.ReadWrite User.Read", "https://other.invalid/Mail.ReadWrite"):
             with self.assertRaises(ValueError):
                 drafts.issued(dict(self.token, scope=scope))
-        with patch.object(graph, "Outlook"), patch.object(graph, "_fetch", side_effect=[{"id":"abc"}, {"id":"xyz"}]), \
+        with patch.object(drafts, "HostedRead"), patch.object(graph, "_fetch", side_effect=[{"id":"abc"}, {"id":"xyz"}]), \
                 self.assertRaises(ValueError):
-            drafts.same_mailbox(token["access_token"])
+            drafts.same_mailbox(token)
 
     def test_grant_and_refresh_are_separate_and_reject_broader_scopes(self):
         with patch.object(auth, "check_client", return_value={"client_id": "synthetic"}), \
@@ -199,7 +199,7 @@ class DraftTests(unittest.TestCase):
                 patch.object(drafts, "same_mailbox") as compare, patch.object(graph, "atomic_json") as save:
             path.exists.return_value = False
             self.assertFalse(drafts.setup("poll")["send"])
-            compare.assert_called_once_with("private")
+            compare.assert_called_once_with(save.call_args.args[1])
             self.assertEqual(save.call_args.args[0], path)
             expired = dict(save.call_args.args[1], expires_at=1)
             with patch.object(graph, "private_json", return_value=expired), \
@@ -211,6 +211,34 @@ class DraftTests(unittest.TestCase):
                 post.return_value = self.token
                 self.assertEqual(drafts.access(), "private")
                 self.assertEqual(save.call_count, 2)
+
+    def test_incremental_consent_refresh_is_limited_to_hosted_reads(self):
+        reader = object.__new__(drafts.HostedRead)
+        reader.client_id, reader.token_endpoint, reader.token_path = "client", "endpoint", auth.TOKEN
+        original = {"scope": graph.SCOPES, "access_token": "old", "refresh_token": "before", "expires_at": 0}
+        grant = drafts.issued(self.token)
+        response = dict(self.token, scope="Mail.Read Mail.ReadWrite", refresh_token="rotated")
+        with patch.object(drafts.HostedRead, "_session", None), patch.object(graph, "atomic_json") as save, \
+                patch.object(graph, "private_json", return_value=original) as read, \
+                patch.object(auth, "post", return_value=response) as post:
+            self.assertEqual(reader.owner_access(grant), "private")
+            self.assertEqual(post.call_args.args[1]["scope"], graph.SCOPES)
+            save.assert_called_once_with(auth.TOKEN, dict(original, refresh_token="rotated"))
+            read.return_value = save.call_args.args[1]
+            self.assertEqual(reader.owner_access(grant), "private")
+            post.assert_called_once()
+            for scopes in ("Mail.ReadWrite", "Mail.Read Mail.ReadWrite Mail.Send", "Mail.Read User.Read"):
+                post.return_value = dict(response, scope=scopes)
+                with self.assertRaises(ValueError):
+                    reader.owner_access(grant, rejected="private")
+                save.assert_called_once()
+            with self.assertRaises(ValueError):
+                reader.owner_access(original)
+            with self.assertRaises(ValueError):
+                graph.validate_token_response(response)
+            post.return_value = dict(response, scope="Mail.Read", access_token="renewed-read")
+            self.assertEqual(reader.owner_access(grant, rejected="private"), "renewed-read")
+            self.assertEqual(save.call_args.args[1]["scope"], "Mail.Read")
 
     def test_disabled_drafts_leave_read_access_intact(self):
         with patch.object(auth, "status", return_value={"status": "connected"}), \

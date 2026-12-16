@@ -10,7 +10,8 @@ from urllib.request import build_opener, ProxyHandler, Request
 from zoneinfo import ZoneInfo
 
 import authorize
-from openclaw_outlook import GRAPH, IDENTITY, MAX_RESPONSE, NoRedirect, Outlook
+from openclaw_outlook import GRAPH, IDENTITY, MAX_RESPONSE, NoRedirect
+from drafts import HostedRead as Outlook
 
 ZONE = ZoneInfo("Europe/Copenhagen")
 SENDER = "creditinvoice@banknorwegian.dk"
