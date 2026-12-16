@@ -147,18 +147,32 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
     def test_targeted_fjord_grant_updates_only_the_owner_key(self) -> None:
         self.check_grant("openbot-fjord")
 
-    def check_grant(self, group) -> None:
+    def test_owner_catalog_includes_private_servers_only_for_openbot(self) -> None:
+        self.check_grant("openbot-catalog")
+
+    def test_owner_catalog_rejects_unexpected_identity_or_ev_scope(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "identity"):
+            self.check_grant("openbot-catalog", owner="admin")
+        with self.assertRaisesRegex(RuntimeError, "EV server"):
+            self.check_grant("openbot-catalog", ev_tool="other_tool")
+
+    def check_grant(self, group, owner="openbot-agent", ev_tool="find_chargers") -> None:
         code = runpy.run_path(str(ROOT / "scripts/setup-litellm-harness-mcp-access.py"))["LITELLM_CODE"]
         permission = {"mcp_access_groups": ["all-harness-mcps"], "mcp_servers": []}
         grants = {
             alias: {"key_alias": alias, "token": alias, "object_permission": dict(permission)}
             for alias in ("openbot-agent", "hermes-agent", "openbot-partner")
         }
+        grants["openbot-agent"].update(user_id=owner, models=["automation-moe"])
+        grants["openbot-agent"]["object_permission"]["mcp_servers"] = ["no-mcp-servers", "existing"]
         writes = []
 
         def request(req, timeout):
             if "/key/list?" in req.full_url:
                 value = {"keys": list(grants.values()), "total_pages": 1}
+            elif req.full_url.endswith("/v1/mcp/server"):
+                value = [{"server_name": "ev_denmark", "server_id": "ev-id", "allowed_tools": [ev_tool]},
+                         {"server_name": "unknown", "server_id": "other-id"}]
             elif req.full_url.endswith("/key/update"):
                 body = json.loads(req.data)
                 writes.append(body["key"])
@@ -177,10 +191,57 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
             exec(code, {})
             exec(code, {})
         self.assertEqual(writes, ["openbot-agent"])
-        self.assertEqual(grants["openbot-agent"]["object_permission"]["mcp_access_groups"],
-                         ["all-harness-mcps", group])
+        actual = grants["openbot-agent"]["object_permission"]
+        if group == "openbot-catalog":
+            self.assertEqual(actual["mcp_servers"], ["existing", "ev-id"])
+            self.assertEqual(actual["mcp_tool_permissions"], {"ev-id": ["find_chargers"]})
+            self.assertEqual(actual["mcp_access_groups"], [
+                "all-harness-mcps", "bank-invoice-routine", "dinero-owner", "goma-account",
+                "openbot-fjord", "openbot-maintenance", "openbot-nod", "outlook-owner"])
+        else:
+            self.assertEqual(actual["mcp_servers"], ["existing"])
+            self.assertEqual(actual["mcp_access_groups"], ["all-harness-mcps", group])
         self.assertEqual(grants["hermes-agent"]["object_permission"], permission)
         self.assertEqual(grants["openbot-partner"]["object_permission"], permission)
+
+    def test_retirement_requires_unchanged_pilots_and_live_replacements(self) -> None:
+        code = runpy.run_path(str(ROOT / "scripts/setup-litellm-harness-mcp-access.py"))["LITELLM_CODE"]
+        old, nod = "openbot-chatgpt-models", "openbot-nod"
+        keys = [
+            dict(key_alias="openbot-agent", user_id="openbot-agent", object_permission={"mcp_access_groups": [nod]}),
+            dict(key_alias=old + "-2", user_id=old, last_active="today", models=["a", "b"],
+                 object_permission={"mcp_servers": ["no-mcp-servers"]}),
+            dict(key_alias=old, user_id=old, token="a"*64, created_at="2026-11-12T16:29:37.395000Z",
+                 spend=0, models=["a"], object_permission={"mcp_servers": ["no-mcp-servers"]}),
+            dict(key_alias=nod, user_id=nod, token="b"*64, created_at="2026-11-20T15:56:50.062000Z",
+                 spend=0, last_active="today", object_permission={"mcp_servers": ["nod"]}),
+        ]
+        writes = []
+
+        def request(req, timeout):
+            if "/key/list?" in req.full_url:
+                return io.StringIO(json.dumps({"keys": keys, "total_pages": 1}))
+            self.assertTrue(req.full_url.endswith("/key/delete"))
+            writes.append(json.loads(req.data)["keys"])
+            del keys[2:]
+            return io.StringIO("{}")
+
+        with (patch("builtins.open", mock_open(read_data="synthetic-key")),
+              patch("sys.argv", ["-", "--retire-openbot-duplicates"]),
+              patch("urllib.request.urlopen", request),
+              patch("sys.stdout", new=io.StringIO())):
+            with self.assertRaisesRegex(RuntimeError, "inventory changed"):
+                exec(code, {})
+            keys[3]["last_active"] = "2026-11-20T20:44:02.485000Z"
+            keys[1]["blocked"] = True
+            with self.assertRaisesRegex(RuntimeError, "replacement"):
+                exec(code, {})
+            keys[1]["blocked"] = False
+            for _ in range(2):
+                with self.assertRaises(SystemExit) as result:
+                    exec(code, {})
+                self.assertEqual(result.exception.code, 0)
+        self.assertEqual(writes, [["a"*64, "b"*64]])
 
     def test_bank_norwegian_is_disabled_in_production(self) -> None:
         self.assertNotIn("  banknorwegian:", CONFIG)

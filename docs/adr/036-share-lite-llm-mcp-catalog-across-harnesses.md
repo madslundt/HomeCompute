@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted. The OpenClaw alias has been removed from the catalog in source as
+Accepted. [ADR-046](046-openbot-owner-catalog.md) supersedes the shared
+group rule for private owner grants. The OpenClaw alias has been removed from the catalog in source as
 part of the [OpenClaw retirement](../operations/openclaw-retirement.md).
 Supersedes the per-client MCP catalog restriction in [ADR-033](033-litellm-mcp-gateway.md).
 

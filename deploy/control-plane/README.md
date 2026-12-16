@@ -184,8 +184,9 @@ and tokens stay with the isolated backend. The optional
 separate Microsoft consent and the owner draft grant. It cannot send mail.
 
 The separate `bankinvoice` alias exposes only `bankinvoice-sync` to a dedicated
-owner routine key with its own relay credential. Keep both Outlook aliases
-out of shared OpenBot, harness, partner and public grants. Home Core uses a
+owner routine key with its own relay credential. The owner OpenBot
+key also has both gateway grants. Keep the two relay credentials separate
+and exclude both aliases from general harness, partner and public grants. Home Core uses a
 separate two-tool Fjord import key for this transfer. Follow the
 [scoped rollout](../outlook-mcp/README.md#bank-norwegian-transfer).
 
@@ -250,12 +251,11 @@ Servers are configured with
 while `docs-public` grants only Context7. Each HomeCompute relay alias has a
 distinct access group, and its client must present that principal's existing
 bearer. OpenBot connections are server-wide, so its team server's dedicated key
-grants the full catalog to all agents on that server. The isolated
-`home-core-operator` server uses a separate key and only the
-`homecompute_openbot_maintenance` server; that alias is not in
-`all-harness-mcps`. The `openbot-agent` key remains restricted
-to `automation-moe` for model requests and receives the `all-harness-mcps`
-group for MCP access. The Android alias remains allowlisted to five read tools
+grants the full catalog to all agents on that server. The
+[owner OpenBot policy](../../docs/adr/046-openbot-owner-catalog.md)
+extends `openbot-agent` beyond `all-harness-mcps` while keeping the
+`automation-moe` model limit. The maintenance key remains scoped to
+`homecompute_openbot_maintenance`. The Android alias remains allowlisted to five read tools
 and five bounded UI interaction tools; the full catalog group does not change
 that tool allowlist. For other keys, select No MCP Servers unless the harness
 is intended to receive the full catalog. The UI stores virtual keys and grants
@@ -359,7 +359,9 @@ Keep it outside the shared harness and keyless LAN grants.
    under **MCP Servers → My Connections**.
 
 The gateway's `PROXY_BASE_URL` sets the private HTTPS origin for OAuth callbacks
-behind Caddy. Check the pinned issuer against [Goma's resource metadata](https://mcp.goma.gg/.well-known/oauth-protected-resource/mcp/konto)
+behind Caddy. For OpenBot, follow the [owner connection
+procedure](../openbot/README.md#shared-litellm-mcp-connections).
+Check the pinned issuer against [Goma's resource metadata](https://mcp.goma.gg/.well-known/oauth-protected-resource/mcp/konto)
 if discovery fails.
 
 #### Scoped rollout over Outlook drafts

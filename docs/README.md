@@ -191,6 +191,7 @@ then reconcile the older note rather than silently carrying both conclusions.
 | [ADR-042](adr/042-consolidate-openbot-nod-connection.md) | Use the owner OpenBot server's existing gateway connection for Nod |
 | [ADR-043](adr/043-nod-saved-schedule-results.md) | Read saved results from selected Nod schedules through the owner OpenBot connection |
 | [ADR-045](adr/045-keyless-lan-public-mcp.md) | Admit Default LAN clients to public documentation and retail lookup tools |
+| [ADR-046](adr/046-openbot-owner-catalog.md) | Share the reviewed MCP catalog and Goma account on the owner OpenBot server |
 
 ## Research and model evidence
 

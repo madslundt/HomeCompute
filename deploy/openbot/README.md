@@ -166,15 +166,37 @@ custom geometry, editable files and exports.
 
 OpenBot's MCP list is shared with every agent on its server. The owner has
 chosen to expose the full LiteLLM catalog to all OpenBot agents. The
-`openbot-mcp` key is restricted to `automation-moe` and the
-`all-harness-mcps` group. This includes n8n workflow administration and the
-bounded Android UI tools as well as Aula, offers, and public documentation.
-Each HomeCompute relay still requires its own role-scoped bearer header.
+[owner key](../../docs/adr/046-openbot-owner-catalog.md) is `openbot-agent`.
+A Home Core release reconciles the reviewed grants. After provisioning a
+new owner key or updating only the existing grant, run the following from
+the reviewed published revision on Core. This leaves model access at
+`automation-moe` and preserves the other callers' restrictions.
 
-After deployment, `setup-litellm-harness-mcp-access.py` assigns the existing
-OpenBot key the full catalog group. It remains restricted to `automation-moe`
-for model requests. Copy it directly from the operator terminal into OpenBot's
-secure connection header field:
+```sh
+sudo python3 scripts/setup-litellm-harness-mcp-access.py --openbot-catalog-only
+```
+
+For Goma, use a separate authorization code flow for the owner key. Start
+a loopback client with a random state and S256 PKCE, then open
+`https://llm.home.arpa/goma/authorize` with client ID `goma`, the loopback
+redirect URI and scopes `email offline_access`. Use a browser session without
+a different LiteLLM identity. Approve Goma, check the returned state and
+exchange the code at `/goma/token` using the same redirect URI, verifier
+and the owner key in `x-litellm-api-key`. Let LiteLLM store the grant.
+Keep codes and responses out of logs. Test the unfiltered connection
+and run a read-only Goma price lookup. Disconnect the owner grant or
+block the owner key to withdraw access. Admin UI consent alone only
+connects the signed-in user.
+
+For the one-time pilot cleanup, verify the guest provider file matches
+`openbot-chatgpt-models-2` and the combined connection lists Nod tools.
+Then run `sudo python3 scripts/setup-litellm-harness-mcp-access.py --retire-openbot-duplicates`
+on Core. This deletes only the reviewed unused original model key and the
+obsolete Nod pilot. Their old values cannot be restored by reverting Git.
+Keep using the replacement keys and the dedicated Nod relay header.
+
+For initial setup, copy the owner key directly from the operator terminal
+into OpenBot's secure connection header field:
 
 ```bash
 ssh -J home-core -i ~/.ssh/id_ed25519_ai-services-01 \
