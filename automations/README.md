@@ -74,4 +74,6 @@ through the [managed routing runbook](../deploy/control-plane/agent-routing.md#e
 The Hacker News digest has a separate `hetzner-fallback` credential for its public
 stories and comments. Keep that workflow outside the Spark-only readiness queue so
 LiteLLM can use the fallback when Spark is unavailable. The companion HA-automations
-repository owns the workflow graph. Private workflows use their existing local routes.
+repository owns the workflow graph. Opted-in household workflows can use the
+dedicated n8n Hetzner route as a secondary model after their primary fails. Keep
+the approval attached to the workflow and preserve deterministic write checks.

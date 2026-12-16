@@ -38,6 +38,7 @@ async def auth(request, api_key):
     scopes = {
         'sk-fixture-enrolled': ['agent-assistant', 'agent-fast', 'agent-coder', 'cloud-first'],
         'sk-fixture-hetzner': ['local-first-hetzner'],
+        'sk-fixture-hetzner-n8n': ['local-first-hetzner', 'n8n-hetzner'],
         'sk-fixture-private': ['local-only'],
         'sk-fixture-unscoped': [],
         'sk-fixture-network': ['agent-assistant', 'local-only', 'local-first-hetzner'],
@@ -286,6 +287,26 @@ class AgentRoutingTest(unittest.TestCase):
 
             for key in ("network", "unscoped", "private"):
                 self.assertEqual(request(HETZNER_ALIAS, key=key).status_code, 403)
+                self.assertFalse(tried())
+
+            inline = "data:image/png;base64,AAAA"
+            image_chat = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": inline}}]}]
+            image_responses = [{"role": "user", "content": [{"type": "input_image", "image_url": inline}]}]
+            n8n_chat = request("n8n-hetzner", key="hetzner-n8n", messages=image_chat,
+                               response_format={"type": "json_schema", "json_schema": {
+                                   "name": "fixture", "strict": True, "schema": SCHEMA}})
+            self.assertEqual(n8n_chat.status_code, 200, n8n_chat.text)
+            self.assertEqual(n8n_chat.headers["x-litellm-model-id"], "n8n-hetzner:hetzner:low")
+            self.assertEqual(tried(), [HETZNER_MODEL])
+            n8n_response = request("n8n-hetzner", api="responses", key="hetzner-n8n", input=image_responses)
+            self.assertEqual(n8n_response.status_code, 200, n8n_response.text)
+            self.assertEqual(tried(), [HETZNER_MODEL])
+            denied = request("n8n-hetzner", key="hetzner")
+            self.assertGreaterEqual(denied.status_code, 400)
+            self.assertFalse(tried())
+            remote = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://example.org/a.png"}}]}]
+            for alias, messages in (("n8n-hetzner", remote), (HETZNER_ALIAS, image_chat)):
+                self.assertEqual(request(alias, key="hetzner-n8n", messages=messages).status_code, 400)
                 self.assertFalse(tried())
 
             cooled = request()

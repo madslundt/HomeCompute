@@ -218,10 +218,12 @@
         "model": "openai/zai-org/GLM-5.3-Flash",
         "api_base": "https://inference.hetzner.com/v1",
         "context_tokens": 1048576,
-        "efforts": ["low"],
+        "efforts": [
+          "low"
+        ],
         "timeout": 90,
         "stream_timeout": 30,
-        "structured_output": false
+        "structured_output": true
       },
       "sol": {
         "alias": "chatgpt-sol-latest",
@@ -379,6 +381,14 @@
           "sol:high",
           "luna:high"
         ]
+      },
+      "n8n-hetzner": {
+        "privacy": "cloud_allowed",
+        "deadline": 100,
+        "chain": [
+          "hetzner:low"
+        ],
+        "embedded_images": true
       }
     },
     "consumer_profiles": {
@@ -416,6 +426,13 @@
         "local-first",
         "cloud-first"
       ]
+    },
+    "consumer_instance_routes": {
+      "hetzner-fallback": {
+        "n8n-hacker-news": [
+          "n8n-hetzner"
+        ]
+      }
     }
   }
 }

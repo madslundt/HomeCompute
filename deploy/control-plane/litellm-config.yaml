@@ -808,7 +808,7 @@ model_list:
       homecompute_max_fallbacks: 1
       homecompute_effort: "low"
       homecompute_provider: "hetzner"
-      homecompute_structured_output: false
+      homecompute_structured_output: true
       allowed_fails: 0
       cooldown_time: 60
       max_input_tokens: 1048576
@@ -858,6 +858,30 @@ model_list:
       output_cost_per_token: 0
       cache_read_input_token_cost: 0
       cache_creation_input_token_cost: 0
+  - model_name: "n8n-hetzner"
+    litellm_params:
+      model: "openai/zai-org/GLM-5.3-Flash"
+      order: 1
+      num_retries: 0
+      max_retries: 0
+      timeout: 90
+      stream_timeout: 30
+      api_base: "https://inference.hetzner.com/v1"
+      api_key: os.environ/HETZNER_INFERENCE_TOKEN
+      allowed_openai_params: ["reasoning_effort", "tool_choice"]
+    model_info:
+      id: "n8n-hetzner:hetzner:low"
+      homecompute_alias: "n8n-hetzner"
+      homecompute_privacy: cloud_allowed
+      homecompute_deadline: 100
+      homecompute_max_fallbacks: 0
+      homecompute_effort: "low"
+      homecompute_provider: "hetzner"
+      homecompute_structured_output: true
+      allowed_fails: 0
+      cooldown_time: 60
+      homecompute_embedded_images: true
+      max_input_tokens: 1048576
 litellm_settings:
   callbacks: [homecompute_routing.policy]
   request_timeout: 600

@@ -37,6 +37,7 @@ RESPONSE_FIELDS = {
     "reasoning", "store", "truncation",
 }
 TEXT_CONTENT_TYPES = ("text", "input_text", "output_text", "refusal")
+EMBEDDED_IMAGE_PREFIXES = tuple(f"data:image/{mime};base64," for mime in ("png", "jpeg", "webp", "gif"))
 RESPONSE_ITEMS = ("message", "function_call", "function_call_output")
 LOCAL_NETWORKS = tuple(map(ip_network, ("10.0.0.0/8", "127.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 MAX_BODY_BYTES = 32 * 1024 * 1024
@@ -94,7 +95,24 @@ def requests_structured_output(body):
     return isinstance(output, dict) and output.get("type") in ("json_schema", "json_object")
 
 
-def request_is_portable(body, *, responses):
+def portable_content_part(part, *, responses, embedded_images):
+    if not isinstance(part, dict):
+        return False
+    if part.get("type") in TEXT_CONTENT_TYPES:
+        return True
+    if not embedded_images:
+        return False
+    image = part.get("image_url")
+    if responses and part.get("type") == "input_image":
+        url = image
+    elif not responses and part.get("type") == "image_url" and isinstance(image, dict):
+        url = image.get("url")
+    else:
+        return False
+    return isinstance(url, str) and url.startswith(EMBEDDED_IMAGE_PREFIXES)
+
+
+def request_is_portable(body, *, responses, embedded_images=False):
     fields = RESPONSE_FIELDS if responses else CHAT_FIELDS
     if set(body) - fields or body.get("store") not in (None, False):
         return False
@@ -125,7 +143,8 @@ def request_is_portable(body, *, responses):
         content = item.get("content")
         if content is not None and not isinstance(content, str):
             if not isinstance(content, list) or any(
-                not isinstance(part, dict) or part.get("type") not in TEXT_CONTENT_TYPES for part in content
+                not portable_content_part(part, responses=responses, embedded_images=embedded_images)
+                for part in content
             ):
                 return False
     return True
@@ -173,14 +192,17 @@ class RoutingBoundary:
         if not isinstance(alias, str) or alias not in self.routes:
             return await self.app(scope, replay, send)
 
-        if not request_is_portable(body, responses=path.endswith("/responses")):
+        route = self.routes[alias]
+        if not request_is_portable(
+            body, responses=path.endswith("/responses"),
+            embedded_images=route.get("homecompute_embedded_images", False),
+        ):
             return await json_error(
                 scope, receive, send, 400,
-                "Managed routes accept stateless text requests and client-executed function tools",
+                "Request includes fields or content outside the selected managed route's capabilities",
             )
         structured_token = STRUCTURED_OUTPUT.set(requests_structured_output(body))
         del body
-        route = self.routes[alias]
         token = REQUEST_ROUTE.set(alias)
         started = False
         start = monotonic()

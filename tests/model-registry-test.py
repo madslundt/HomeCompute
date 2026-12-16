@@ -80,7 +80,7 @@ class ModelRegistryTests(unittest.TestCase):
                 with self.assertRaises(REGISTRY.RegistryError):
                     REGISTRY.validate(CATALOG, routes)
 
-    def test_hetzner_token_is_tied_to_its_only_scoped_fallback_route(self) -> None:
+    def test_hetzner_token_is_tied_to_scoped_fallback_routes(self) -> None:
         rendered = REGISTRY.render_model_list(CATALOG, ROUTES)
         blocks = rendered.split("  - model_name: ")[1:]
         primary, fallback = [block for block in blocks if block.startswith('"local-first-hetzner"\n')]
@@ -90,8 +90,14 @@ class ModelRegistryTests(unittest.TestCase):
         self.assertIn('model: "openai/zai-org/GLM-5.3-Flash"', fallback)
         self.assertIn("max_input_tokens: 1048576", fallback)
         self.assertIn("api_key: os.environ/HETZNER_INFERENCE_TOKEN", fallback)
-        self.assertEqual(rendered.count("HETZNER_INFERENCE_TOKEN"), 1)
-        self.assertEqual(ROUTES["agent_routing"]["consumer_profiles"]["hetzner-fallback"], ["local-first-hetzner"])
+        direct, = [block for block in blocks if block.startswith('"n8n-hetzner"\n')]
+        self.assertIn("api_key: os.environ/HETZNER_INFERENCE_TOKEN", direct)
+        self.assertIn("homecompute_embedded_images: true", direct)
+        self.assertIn("homecompute_structured_output: true", direct)
+        self.assertEqual(rendered.count("HETZNER_INFERENCE_TOKEN"), 2)
+        policy = ROUTES["agent_routing"]
+        self.assertEqual(policy["consumer_profiles"]["hetzner-fallback"], ["local-first-hetzner"])
+        self.assertEqual(policy["consumer_instance_routes"], {"hetzner-fallback": {"n8n-hacker-news": ["n8n-hetzner"]}})
 
         routes = copy.deepcopy(ROUTES)
         routes["agent_routing"]["providers"]["hetzner"]["api_base"] = "https://example.invalid/v1"

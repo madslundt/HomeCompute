@@ -26,6 +26,7 @@ deployment separately, including the primary and fallbacks that share an alias.
 | `local-only` | Flash-Next | | | 90 s |
 | `local-first` | Flash-Next | Luna High | Sol High | 180 s |
 | `local-first-hetzner` | Flash-Next | Hetzner GLM 5.3 Flash | | 160 s |
+| `n8n-hetzner` | Hetzner GLM 5.3 Flash | | | 100 s |
 | `cloud-first` | Sol High | Luna High | | 150 s |
 
 The Flash-Next assignment uses the UltraFast runtime observed on Spark, the
@@ -81,8 +82,8 @@ MCP grants remain independent.
 `zai-org/GLM-5.3-Flash` at `https://inference.hetzner.com/v1`. The hosted
 deployment has a 1,048,576-token context window shared by the input and output.
 The hosted attempt has a 90-second timeout and uses low reasoning effort. The
-route has one fallback hop and zero same-deployment retries. Schema-constrained requests
-require Flash-Next until hosted structured output is qualified. Select this
+route has one fallback hop and zero same-deployment retries. Synthetic gateway
+qualification covers JSON object and strict JSON schema output from Hetzner. Select this
 alias only for requests whose full messages and tool results are approved for
 Hetzner processing. See [Hetzner's API compatibility documentation](https://docs.hetzner.com/ai/inference-api/api-usage/compatibility/).
 
@@ -135,6 +136,21 @@ ID is `local-first-hetzner:hetzner:low`. Check that the LAN and private keys
 cannot invoke it. Roll back with the prior Home Core release and revoke any
 new scoped keys that were enrolled.
 
+### Household n8n fallback
+
+After the owner opts in, n8n retains each workflow's primary LLM and uses
+`n8n-hetzner` on model failure. The route makes one hosted attempt and accepts
+stateless text, client-executed function tools, structured output, and inline
+images. The hosted route rejects external image URLs and PDF file content.
+Keep file handling and calendar or Home Assistant actions behind the original
+workflow validation.
+
+The existing encrypted n8n credential named `HomeCompute Hetzner` is backed by
+the `hetzner-fallback/n8n-hacker-news` instance. Run the existing key setup command
+from the selected Home Core release with `hetzner-fallback n8n-hacker-news --apply`
+to add the declared instance grant. The installer only extends the unchanged base
+scope for the named instance and verifies the live catalog afterward.
+
 ## Enroll a consumer
 
 The registry declares scopes for Hermes assistant, OpenBot specialists, coding
@@ -163,7 +179,7 @@ database is disabled.
 | Hermes | Use `agent-assistant` in an explicitly enrolled stateless Chat profile approved for cloud prompts and tool results. The owner profile, Home Assistant voice, and memory pipeline keep their existing bindings. Hermes profiles that send extra provider-specific fields need a compatibility test before enrolment. |
 | OpenBot | In an enrolled synthetic or approved specialist provider, choose the role alias for planning, review, research, design, or reasoning. Keep existing agent IDs, model definitions, keyless provider settings, and household/private bindings. Check that the model client sends the scoped credential and preserves function-call or schema output. |
 | Paseo | The [Paseo workspace](../paseo/README.md) uses a dedicated inference-only credential. The team and voice defaults use local routes. Cloud-backed aliases are selectable for owner-approved work. |
-| n8n | Use `agent-automation` only in a separately approved public-input workflow with its own credential. The existing private-data workflows, Aula qualification, and Home Assistant action paths keep their legacy local assignments. |
+| n8n | Approved household workflows can use `n8n-hetzner` as a secondary model with the dedicated credential. Public-input workflows can choose a separately scoped `agent-automation` role. Qualification and action authorization retain their existing policy. |
 | Other applications | Adopt `local-only` for portable text-only inference. Select a cloud role only after checking the data policy and enrolling a dedicated key. |
 
 ## Change and troubleshoot a route

@@ -308,6 +308,9 @@ def validate_agent_routing(catalog: dict[str, Any], routes_doc: dict[str, Any]) 
             raise RegistryError(f"{alias} has an invalid privacy policy")
         chain = string_list(route.get("chain"), f"{alias}.chain")
         names = [target.partition(":")[0] for target in chain]
+        if "embedded_images" in route and (route["embedded_images"] is not True
+                or privacy != "cloud_allowed" or names != ["hetzner"]):
+            raise RegistryError(f"{alias} only qualifies embedded images on the dedicated Hetzner backend")
         if len(chain) > policy["max_attempts"] or len(set(names)) != len(chain):
             raise RegistryError(f"{alias} exceeds the attempt budget or repeats a provider")
         for target in chain:
@@ -322,13 +325,23 @@ def validate_agent_routing(catalog: dict[str, Any], routes_doc: dict[str, Any]) 
                 raise RegistryError(f"{alias} cannot use cloud provider or effort {target}")
     if "local-only" not in routes:
         raise RegistryError("agent routing must include local-only")
-    for owner, aliases in obj(policy.get("consumer_profiles"), "consumer_profiles").items():
+    profiles = obj(policy.get("consumer_profiles"), "consumer_profiles")
+    for owner, aliases in profiles.items():
         if not SEMANTIC_ALIAS.fullmatch(owner):
             raise RegistryError(f"invalid consumer profile name: {owner}")
         if not set(string_list(aliases, f"consumer profile {owner}")) <= routes.keys():
             raise RegistryError(f"consumer profile {owner} references unknown routes")
         if "local-only" in aliases and aliases != ["local-only"]:
             raise RegistryError("a local-only credential must be dedicated to that route")
+    for profile, instances in obj(policy.get("consumer_instance_routes", {}), "consumer_instance_routes").items():
+        if profile not in profiles or "local-only" in profiles[profile]:
+            raise RegistryError(f"invalid instance route profile: {profile}")
+        for instance, aliases in obj(instances, f"{profile} instances").items():
+            if not SEMANTIC_ALIAS.fullmatch(instance):
+                raise RegistryError(f"invalid consumer instance: {instance}")
+            declared = set(string_list(aliases, f"{profile}/{instance} instance routes"))
+            if not declared <= routes.keys() or declared.intersection(profiles[profile] + ["local-only"]):
+                raise RegistryError(f"{profile}/{instance} requires distinct managed aliases")
 
 
 def validate_transcription(catalog: dict[str, Any], routes_doc: dict[str, Any]) -> None:
@@ -565,6 +578,8 @@ def render_agent_models(catalog: dict[str, Any], policy: dict[str, Any]) -> list
                 "      allowed_fails: 0",
                 f"      cooldown_time: {policy['cooldown_seconds']}",
             ])
+            if route.get("embedded_images"):
+                lines.append("      homecompute_embedded_images: true")
             if "context_tokens" in provider:
                 lines.append(f"      max_input_tokens: {provider['context_tokens']}")
             else:

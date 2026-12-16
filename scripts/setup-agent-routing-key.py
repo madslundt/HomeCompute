@@ -31,7 +31,9 @@ def reconcile(profile, instance, apply):
     if not key:
         raise RuntimeError("The externally supplied credential file is missing.")
     token_id = hashlib.sha256(key.encode()).hexdigest()
-    models = sorted(policy["consumer_profiles"][profile])
+    base_models = sorted(policy["consumer_profiles"][profile])
+    instance_models = policy.get("consumer_instance_routes", {}).get(profile, {}).get(instance, [])
+    models = sorted(set(base_models).union(instance_models))
     permission = {"mcp_servers": ["no-mcp-servers"]}
     routes = ["/v1/models", "/v1/chat/completions", "/v1/responses"]
     desired = {
@@ -57,16 +59,24 @@ def reconcile(profile, instance, apply):
     ) or any(info.get(field) for field in ("team_id", "blocked", "expires", "aliases", "router_settings")):
         raise RuntimeError("Refusing to change an unexpected virtual key.")
 
-    def matches(value):
+    def matches(value, expected_models):
+        if value is None:
+            return False
         grants = value.get("object_permission") or {}
-        return (sorted(value.get("models") or []) == models
+        return (sorted(value.get("models") or []) == expected_models
                 and set(value.get("allowed_routes") or []) == set(routes)
                 and grants.get("mcp_servers") == permission["mcp_servers"]
                 and not any(grants.get(field) for field in ("mcp_access_groups", "mcp_tool_permissions"))
                 and value.get("rpm_limit") == desired["rpm_limit"]
                 and value.get("tpm_limit") == desired["tpm_limit"])
 
-    if not matches(info):
+    if apply and instance_models and matches(info, base_models):
+        if not set(models) <= LITELLM.list_models():
+            raise RuntimeError("One or more declared instance routes are missing from the gateway.")
+        LITELLM.api("/key/update", body={"key": token_id, "models": models})
+        info = load_key()
+
+    if not matches(info, models):
         raise RuntimeError("The virtual key differs from the declared scope. Rotate the dedicated key.")
     if LITELLM.list_models(key=key) != set(models):
         raise RuntimeError("The credential did not return its declared model catalog.")

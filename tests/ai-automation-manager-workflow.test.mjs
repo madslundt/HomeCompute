@@ -86,5 +86,10 @@ test('bounds evidence and gives both local model calls a longer request budget',
     assert.equal(options.maxTokens, maxTokens);
     assert.equal(options.timeout, 960000);
     assert.deepEqual(JSON.parse(options.extraBody), { timeout: 900, chat_template_kwargs: { enable_thinking: false } });
+    assert.equal(findNode(consumer).parameters.needsFallback, true);
+    const fallback = findNode('Hetzner fallback · ' + consumer);
+    assert.equal(fallback.parameters.model.value, 'n8n-hetzner');
+    assert.equal(fallback.parameters.options.maxTokens, maxTokens);
+    assert.deepEqual(connections[fallback.name].ai_languageModel, [[{ node: consumer, type: 'ai_languageModel', index: 1 }]]);
   }
 });
