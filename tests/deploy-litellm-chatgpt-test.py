@@ -32,7 +32,7 @@ class ChatGPTConfigTests(unittest.TestCase):
 
     def test_rejects_a_duplicate_or_unexpected_subscription_entry(self):
         for source in (SOURCE.replace(ASTRA, ASTRA * 2),
-                       SOURCE.replace("chatgpt/gpt-6.2-astra", "openai/gpt-6.2-astra")):
+                       SOURCE.replace(ASTRA, ASTRA.replace("chatgpt/", "openai/", 1))):
             with self.subTest(source=source.count(ASTRA)):
                 with self.assertRaisesRegex(ValueError, "chatgpt-astra-latest"):
                     DEPLOY.render_aliases(BASELINE, source)

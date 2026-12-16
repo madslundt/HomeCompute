@@ -236,7 +236,7 @@
       },
       "astra": {
         "alias": "chatgpt-astra-latest",
-        "model": "chatgpt/gpt-6.2-astra",
+        "model": "chatgpt/gpt-6.3-astra",
         "efforts": [
           "high"
         ],

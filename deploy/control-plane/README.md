@@ -78,7 +78,7 @@ metadata privacy trigger remains in place.
 | HomeCompute alias | ChatGPT provider target |
 | --- | --- |
 | `chatgpt-sol-latest` | `chatgpt/gpt-6.2-sol` |
-| `chatgpt-astra-latest` | `chatgpt/gpt-6.2-astra` |
+| `chatgpt-astra-latest` | `chatgpt/gpt-6.3-astra` |
 | `chatgpt-terra-latest` | `chatgpt/gpt-6.1-terra` |
 | `chatgpt-luna-latest` | `chatgpt/gpt-6-luna` |
 

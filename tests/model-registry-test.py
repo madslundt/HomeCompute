@@ -52,6 +52,10 @@ class ModelRegistryTests(unittest.TestCase):
         legacy, = [block for block in blocks if block.startswith('"chatgpt-sol-latest"\n')]
         self.assertNotIn("homecompute_", legacy)
         self.assertIn('model: "chatgpt/gpt-6.2-sol"', legacy)
+        astra_blocks = [block for block in blocks if 'homecompute_provider: "astra"' in block]
+        self.assertTrue(astra_blocks)
+        for block in astra_blocks:
+            self.assertIn('model: "chatgpt/gpt-6.3-astra"', block)
 
     def test_provider_update_changes_deployments_without_renaming_consumer_routes(self) -> None:
         routes = copy.deepcopy(ROUTES)
@@ -457,7 +461,7 @@ class ModelRegistryTests(unittest.TestCase):
         self.assertNotIn('model_name: "codex-*"', rendered)
         for alias, provider in (
             ("chatgpt-sol-latest", '"chatgpt/gpt-6.2-sol"'),
-            ("chatgpt-astra-latest", '"chatgpt/gpt-6.2-astra"'),
+            ("chatgpt-astra-latest", '"chatgpt/gpt-6.3-astra"'),
             ("chatgpt-terra-latest", '"chatgpt/gpt-6.1-terra"'),
             ("chatgpt-luna-latest", '"chatgpt/gpt-6-luna"'),
         ):
