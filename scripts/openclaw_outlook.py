@@ -145,6 +145,8 @@ def _text(value: Any, limit: int) -> str:
 
 
 def _arguments(operation: str, arguments: Any) -> dict[str, str]:
+    if operation == 'inbox' and arguments == {'account': ACCOUNT}:
+        return arguments.copy()
     key = {'search': 'query', 'thread': 'thread_id'}.get(operation) if isinstance(operation, str) else None
     if (key is None or not isinstance(arguments, dict) or set(arguments) != {'account', key}
             or arguments['account'] != ACCOUNT):
@@ -245,11 +247,16 @@ class Outlook:
         arguments = _arguments(operation, arguments)
         fields = 'id,conversationId,subject,from,receivedDateTime,bodyPreview'
         query = {'$top': '10', '$select': fields + (',body' if operation == 'thread' else '')}
-        if operation == 'search':
+        endpoint = GRAPH
+        if operation == 'inbox':
+            endpoint = 'https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages'
+            query['$orderby'] = 'receivedDateTime desc'
+            operation = 'search'  # Same bounded conversation projection.
+        elif operation == 'search':
             query['$search'] = '"' + arguments['query'].replace('\\', '\\\\').replace('"', '\\"') + '"'
         else:
             query['$filter'] = "conversationId eq '" + arguments['thread_id'].replace("'", "''") + "'"
-        url = GRAPH + '?' + urllib.parse.urlencode(query)
+        url = endpoint + '?' + urllib.parse.urlencode(query)
         try:
             access = self._access()
             for attempt in range(2):

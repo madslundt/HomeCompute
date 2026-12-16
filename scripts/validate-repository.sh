@@ -427,6 +427,9 @@ python3 "$REPO_ROOT/tests/deploy-litellm-chatgpt-test.py"
 python3 "$REPO_ROOT/tests/litellm-mcp-gateway-test.py"
 python3 "$REPO_ROOT/tests/openbot-fjord-test.py"
 python3 "$REPO_ROOT/tests/blender-mcp-test.py"
+python3 "$REPO_ROOT/tests/openclaw-outlook-test.py"
+python3 "$REPO_ROOT/tests/openclaw-outlook-setup-test.py"
+python3 "$REPO_ROOT/tests/outlook-mcp-test.py"
 python3 "$REPO_ROOT/tests/token-usage-test.py"
 python3 "$REPO_ROOT/scripts/gb10_model_roster.py" \
   --roster "$REPO_ROOT/config/gb10-model-roster.json"
@@ -1091,6 +1094,25 @@ rg -F 'HC-COMPUTE-TUNNEL -s 172.28.200.4/32 -d 172.28.200.1/32 -p tcp --dport 18
 rg -F 'HC-COMPUTE-TUNNEL -s 172.28.200.5/32 -d 172.28.200.1/32 -p tcp --dport 18301' \
   "$REPO_ROOT/modules/nixos/compute-ssh-tunnel.nix" >/dev/null
 printf '[validate] Application project isolation (ADR-017)\n'
+docker compose -f "$REPO_ROOT/deploy/outlook-mcp/compose.yaml" config --format json |
+  jq -e '
+    (.services | keys == ["outlook-mcp"]) and
+    (.services["outlook-mcp"] |
+      (.image | test("@sha256:[0-9a-f]{64}$")) and
+      .user == "65532:65532" and .read_only and .cap_drop == ["ALL"] and
+      .security_opt == ["no-new-privileges:true"] and .privileged != true and
+      .ports == null and .network_mode == null and .cap_add == null and
+      .mem_limit != null and .cpus > 0 and .pids_limit > 0 and
+      (.networks | keys == ["mcp-clients","outbound"]) and
+      (.volumes | length == 5 and all(.[];
+        .type == "bind" and (if .target == "/var/lib/homecompute-openclaw/config"
+        then .source == "/srv/state/outlook-mcp/oauth"
+        elif .target == "/run/outlook"
+        then .read_only and .source == "/srv/state/outlook-mcp/relay"
+        else .read_only and (.target | startswith("/app/")) and (.source | endswith(".py")) end)))) and
+    (.networks.outbound | .driver == "bridge" and .external != true) and
+    (.networks["mcp-clients"] | .external and .name == "homecompute-control-plane_mcp-clients")
+  ' >/dev/null
 automation_json="$temporary_root/automation-compose.json"
 INBOX_WEBHOOK_ID=validation-only docker compose \
   --env-file "$REPO_ROOT/config/automation.env.example" \
@@ -1671,7 +1693,7 @@ grep -Fqx 'OnCalendar=hourly' \
 # Nod is a Compose overlay for a separate KVM guest with its own Docker daemon.
 # whisper-cpp-stt is an opt-in CPU qualification project: internal network,
 # no host ports, no production route or alias, and no restart policy.
-expected_deployment_projects="$(printf '%s\n' agent-office ai-automation-manager assistant-context automation books_importer certificate-maintenance codex-worker comfyui-control compute-node control-plane embeddings hermes hviske-stt homepage immich mattermost model-manager nod omnivoice open-webui openbot openclaw opencode paperclip piper-tts paseo podwave toolbox ttlock-webhook whisper-cpp-stt whisper-stt wyoming-stt | LC_ALL=C sort)"
+expected_deployment_projects="$(printf '%s\n' agent-office ai-automation-manager assistant-context automation books_importer certificate-maintenance codex-worker comfyui-control compute-node control-plane embeddings hermes hviske-stt homepage immich mattermost model-manager nod omnivoice open-webui openbot openclaw opencode outlook-mcp paperclip piper-tts paseo podwave toolbox ttlock-webhook whisper-cpp-stt whisper-stt wyoming-stt | LC_ALL=C sort)"
 actual_deployment_projects="$(
   cd "$REPO_ROOT/deploy" && find . -mindepth 1 -maxdepth 1 -type d |
     sed 's|^\./||' | LC_ALL=C sort

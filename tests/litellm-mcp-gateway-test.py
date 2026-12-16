@@ -57,7 +57,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("url: http://tilbudstrolden-mcp:8000/mcp", CONFIG)
         self.assertIn("url: https://mcp.dinero.dk", CONFIG)
         server_names = re.findall(r"(?m)^  ([a-zA-Z0-9_-]+):$", CONFIG[CONFIG.index("mcp_servers:"):])
-        self.assertEqual(len(server_names), 12)
+        self.assertEqual(len(server_names), 13)
         self.assertNotIn("homecompute_openclaw", server_names)
         self.assertTrue(all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in server_names))
         self.assertEqual(len(re.findall(r"(?m)^      - (?:[a-z0-9_]+)$", CONFIG[CONFIG.index("  n8n:"):CONFIG.index("  homecompute_hermes:")])), 55)
@@ -66,7 +66,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
     def test_server_registration_is_never_public_and_uses_named_access_groups(self) -> None:
         self.assertIn("allow_all_keys: false", CONFIG)
         self.assertEqual(CONFIG.count("all-harness-mcps]"), 8)
-        blender = CONFIG.split("  blender:\n", 1)[1].split("  dinero:\n", 1)[0]
+        blender = CONFIG.split("  blender:\n", 1)[1].split("  outlook:\n", 1)[0]
         self.assertIn("url: http://blender-mcp:18096/mcp", blender)
         self.assertIn("allow_all_keys: false", blender)
         self.assertIn("access_groups: [all-harness-mcps]", blender)
@@ -84,6 +84,17 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"(?m)^      - homecompute_android_[a-z_]+$", CONFIG[CONFIG.index("  homecompute_openbot_android:"):CONFIG.index("  aula:")])), 10)
         self.assertIn("require_key_mcp_access_defined: true", CONFIG)
         self.assertIn("mcp_disabled_capabilities: [prompts, resources]", CONFIG)
+
+    def test_outlook_is_private_and_requires_the_owner_relay_bearer(self):
+        outlook = CONFIG.split("  outlook:\n", 1)[1].split("  dinero:\n", 1)[0]
+        self.assertIn("url: http://outlook-mcp:18097/mcp", outlook)
+        self.assertIn("auth_type: oauth_delegate", outlook)
+        self.assertIn("allow_all_keys: false", outlook)
+        self.assertIn("available_on_public_internet: false", outlook)
+        self.assertIn("access_groups: [outlook-owner]", outlook)
+        self.assertIn("allowed_tools: [status, inbox, search, thread]", outlook)
+        self.assertNotIn("all-harness-mcps", outlook)
+        self.assertNotIn("outlook", CADDY)
 
     def test_fjord_has_only_the_four_private_read_tools(self) -> None:
         fjord, upload = CONFIG.split("  fjord:\n", 1)[1].split("  blender:\n", 1)[0].split("  fjordimport:\n")

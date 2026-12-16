@@ -1,0 +1,36 @@
+name: homecompute-outlook
+services:
+  outlook-mcp:
+    image: python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+    command: [python3, -B, /app/server.py]
+    user: "65532:65532"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 32
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ../../scripts/openclaw_outlook.py:/app/openclaw_outlook.py:ro
+      - ../../scripts/setup-openclaw-outlook.py:/app/authorize.py:ro
+      # Isolated container path expected by the existing Microsoft setup helper.
+      - /srv/state/outlook-mcp/oauth:/var/lib/homecompute-openclaw/config:rw
+      - /srv/state/outlook-mcp/relay:/run/outlook:ro
+    networks:
+      outbound:
+        gw_priority: 1
+      mcp-clients: {}
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18097/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+networks:
+  outbound:
+    driver: bridge
+  mcp-clients:
+    external: true
+    name: homecompute-control-plane_mcp-clients

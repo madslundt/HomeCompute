@@ -71,6 +71,20 @@ class ChatGPTConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 DEPLOY.render_fjord_access(READ_ONLY, candidate)
 
+    def test_outlook_scope_preserves_existing_fjord_and_rejects_wider_grants(self):
+        entry = SOURCE[SOURCE.index("  outlook:\n"):SOURCE.index("  dinero:\n")]
+        prior = SOURCE.replace(entry, "")
+        base = prior[:prior.index("  fjord:\n")] + prior[prior.index("  blender:\n"):]
+        DEPLOY.verify_fjord_prior(base, prior)
+        for bad in (prior + "# unrelated", prior.replace("openbot-fjord", "all-harness-mcps")):
+            with self.assertRaises(ValueError):
+                DEPLOY.verify_fjord_prior(base, bad)
+        self.assertEqual(DEPLOY.render_outlook(prior, SOURCE), SOURCE)
+        for candidate in (prior, SOURCE + entry, SOURCE.replace("fjord-read", "other"),
+                          SOURCE.replace("[outlook-owner]", "[outlook-owner, all-harness-mcps]")):
+            with self.assertRaises(ValueError):
+                DEPLOY.render_outlook(prior, candidate)
+
     def test_fjord_scope_only_adds_one_server(self):
         start = READ_ONLY.index("  fjord:\n")
         end = READ_ONLY.index("  blender:\n", start)

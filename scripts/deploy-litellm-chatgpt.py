@@ -102,6 +102,27 @@ def render_fjord(baseline, source):
     return source
 
 
+def verify_fjord_prior(baseline, prior):
+    # Revalidate both steps when the active mount includes the import alias.
+    read_only = re.sub(r"^  fjordimport:\n(?:    [^\n]+\n)+", "", prior, flags=re.M)
+    render_fjord(baseline, read_only)
+    if read_only != prior:
+        render_fjord_access(read_only, prior)
+
+
+def render_outlook(baseline, source):
+    """Preserve every existing route, including any scoped Fjord rollout."""
+    section = re.compile(r"^  outlook:\n(?:    [^\n]+\n)+", re.M)
+    blocks = section.findall(source)
+    if (len(blocks) != 1 or source.count("  outlook:\n") != 1
+            or "    access_groups: [outlook-owner]\n" not in blocks[0]
+            or "    allow_all_keys: false\n" not in blocks[0]
+            or "    auth_type: oauth_delegate\n" not in blocks[0]
+            or source.replace(blocks[0], "") != baseline):
+        raise ValueError("Expected only the private Outlook MCP addition")
+    return source
+
+
 def render_fjord_access(baseline, source):
     # An existing shared read registration may acquire only this separate,
     # OpenBot-specific two-tool alias. Never widen the read group's grants.
@@ -239,7 +260,7 @@ def install_config(path, text):
 
 
 def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
-           previous_fjord_revision=None):
+           previous_fjord_revision=None, outlook_mcp=False):
     if os.geteuid() != 0 or socket.gethostname() != "home-core":
         raise ValueError("Run as root on home-core")
     with (STATE / "deploy.lock").open("a") as lock:
@@ -255,7 +276,9 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
             raise ValueError("The full-release marker and clean active checkout must agree")
 
         baseline = release / CONFIG
-        if fjord_mcp:
+        if outlook_mcp:
+            directory, render = "litellm-outlook-mcp", render_outlook
+        elif fjord_mcp:
             directory, render = "litellm-fjord-mcp", render_fjord
         elif automation_reasoning:
             directory, render = "litellm-automation-reasoning", render_automation_reasoning
@@ -263,11 +286,13 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
             directory, render = "litellm-chatgpt", render_aliases
         generated = STATE / directory / f"{base_revision}-{revision}.yaml"
         if previous_fjord_revision:
-            if not fjord_mcp or not SHA.fullmatch(previous_fjord_revision) or previous_fjord_revision == revision:
-                raise ValueError("Expected a distinct prior Fjord rollout revision with --fjord-mcp")
-            prior = generated.with_name(f"{base_revision}-{previous_fjord_revision}.yaml")
-            render_fjord(baseline.read_text(), prior.read_text())
-            baseline, render = prior, render_fjord_access
+            if not (fjord_mcp or outlook_mcp) or not SHA.fullmatch(previous_fjord_revision) or previous_fjord_revision == revision:
+                raise ValueError("Expected a distinct prior Fjord rollout revision")
+            prior = STATE / "litellm-fjord-mcp" / f"{base_revision}-{previous_fjord_revision}.yaml"
+            verify_fjord_prior(baseline.read_text(), prior.read_text())
+            baseline = prior
+            if fjord_mcp:
+                render = render_fjord_access
         container = inspection()
         current = mounted_source(container)
         if current not in (baseline, generated):
@@ -285,7 +310,7 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
         if desired != current:
             checksum = change_config(
                 release, current, desired, container["Image"],
-                reconcile_legacy_key=not (automation_reasoning or fjord_mcp),
+                reconcile_legacy_key=not (automation_reasoning or fjord_mcp or outlook_mcp),
             )
         print(f"LiteLLM {action} verified on host release {base_revision}")
         print(f"Source revision {revision}; mounted config SHA-256 {checksum}")
@@ -296,6 +321,8 @@ def main():
     parser.add_argument("action", choices=("apply", "rollback"))
     parser.add_argument("revision")
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--outlook-mcp", action="store_true",
+                       help="Apply only the private Outlook MCP server")
     scope.add_argument("--fjord-mcp", action="store_true",
                        help="Apply only the addition of the Fjord MCP server")
     scope.add_argument("--automation-reasoning", action="store_true",
@@ -307,7 +334,8 @@ def main():
         parser.error("revision must be a full lowercase Git SHA")
     try:
         deploy(args.action, args.revision, automation_reasoning=args.automation_reasoning,
-               fjord_mcp=args.fjord_mcp, previous_fjord_revision=args.previous_fjord_revision)
+               fjord_mcp=args.fjord_mcp, outlook_mcp=args.outlook_mcp,
+               previous_fjord_revision=args.previous_fjord_revision)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"LiteLLM deployment failed: {error}", file=sys.stderr)
         return 1

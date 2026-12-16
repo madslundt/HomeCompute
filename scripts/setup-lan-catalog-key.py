@@ -163,15 +163,15 @@ def provision():
     print(f'LAN inference credential verified for {len(models)} LiteLLM model aliases.')
 
 
-def provision_public_mcp():
+def provision_mcp_key(path, owner, policy):
     if os.geteuid() != 0:
         raise RuntimeError('Run as root on home-core.')
-    key, pending = prepare_key(MCP_KEY_FILE)
+    key, pending = prepare_key(path)
     query = {'key': hashlib.sha256(key.encode()).hexdigest()}
     scope = api('/key/info', query=query)
     expected = {
-        'user_id': MCP_OWNER, 'key_alias': MCP_OWNER, 'models': [],
-        'allowed_routes': ['/mcp'], 'object_permission': PUBLIC_MCP_PERMISSION,
+        'user_id': owner, 'key_alias': owner, 'models': [],
+        'allowed_routes': ['/mcp'], 'object_permission': policy,
     }
     if scope is None and pending is not None:
         api('/key/generate', body={'key': key, **expected})
@@ -181,12 +181,16 @@ def provision_public_mcp():
     if (any(info.get(name) != value for name, value in expected.items() if name != 'object_permission')
             or info.get('team_id') is not None or info.get('organization_id') is not None
             or info.get('project_id') is not None or info.get('expires') is not None or info.get('blocked')
-            or any(permission.get(name) != value for name, value in PUBLIC_MCP_PERMISSION.items())
+            or any(permission.get(name) != value for name, value in policy.items())
             or permission.get('mcp_access_groups') or permission.get('mcp_toolsets')
             or permission.get('mcp_tool_search_enabled')):
-        raise RuntimeError('The public LAN MCP key is missing or has unexpected permissions.')
+        raise RuntimeError('The MCP key is missing or has unexpected permissions.')
     if pending is not None:
-        pending.rename(MCP_KEY_FILE)
+        pending.rename(path)
+
+
+def provision_public_mcp():
+    provision_mcp_key(MCP_KEY_FILE, MCP_OWNER, PUBLIC_MCP_PERMISSION)
     print('Public LAN MCP credential verified.')
 
 

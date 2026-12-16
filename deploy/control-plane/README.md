@@ -176,6 +176,11 @@ client network with LiteLLM; the local MCP backends use the separate
 `control-plane/n8n-mcp-token` secret. Existing direct clients stay in place
 until their individual grants and workflows are migrated and verified.
 
+The [hosted Outlook MCP](../outlook-mcp/README.md) serves the owner's personal
+mailbox. Require both the dedicated LiteLLM grant and the Outlook relay bearer.
+Keep it outside `all-harness-mcps` and the public LAN tools. Microsoft sign-in
+and tokens stay with the isolated backend.
+
 The `fjord` alias connects to the household finance app on Home Core over
 Streamable HTTP. Its four read tools can return merchant names and individual
 transactions. Enrolled harnesses receive these tools through `all-harness-mcps`,
