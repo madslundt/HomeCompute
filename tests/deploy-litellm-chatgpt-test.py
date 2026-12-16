@@ -13,6 +13,7 @@ SPEC = importlib.util.spec_from_file_location(
 DEPLOY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DEPLOY)
 SOURCE = (ROOT / DEPLOY.CONFIG).read_text()
+READ_ONLY = SOURCE[:SOURCE.index("  fjordimport:\n")] + SOURCE[SOURCE.index("  blender:\n"):]
 ASTRA = DEPLOY.subscription_entry(DEPLOY.MODEL_LIST.search(SOURCE)[0], "astra")[0]
 SOL = DEPLOY.subscription_entry(DEPLOY.MODEL_LIST.search(SOURCE)[0], "sol")[0]
 BASELINE = SOURCE.replace(ASTRA, "").replace(SOL, SOL.replace("gpt-6.2-sol", "gpt-6.1-sol"))
@@ -62,21 +63,29 @@ class ChatGPTConfigTests(unittest.TestCase):
             call("release", "old", "image", reconcile_legacy_key=True),
         ])
 
+    def test_fjord_import_scope_is_owner_only(self):
+        self.assertEqual(DEPLOY.render_fjord_access(READ_ONLY, SOURCE), SOURCE)
+        for candidate in (SOURCE.replace("openbot-fjord", "all-harness-mcps"),
+                          SOURCE.replace("import_statement]", "find_expenses]"),
+                          SOURCE + "# unrelated\n"):
+            with self.assertRaises(ValueError):
+                DEPLOY.render_fjord_access(READ_ONLY, candidate)
+
     def test_fjord_scope_only_adds_one_server(self):
-        start = SOURCE.index("  fjord:\n")
-        end = SOURCE.index("  blender:\n", start)
-        baseline = SOURCE[:start] + SOURCE[end:]
-        self.assertEqual(DEPLOY.render_fjord(baseline, SOURCE), SOURCE)
-        self.assertEqual(DEPLOY.render_fjord(SOURCE, SOURCE), SOURCE)
-        for candidate in (baseline, SOURCE + "# unrelated change\n", SOURCE + SOURCE[start:end]):
+        start = READ_ONLY.index("  fjord:\n")
+        end = READ_ONLY.index("  blender:\n", start)
+        baseline = READ_ONLY[:start] + READ_ONLY[end:]
+        self.assertEqual(DEPLOY.render_fjord(baseline, READ_ONLY), READ_ONLY)
+        self.assertEqual(DEPLOY.render_fjord(READ_ONLY, READ_ONLY), READ_ONLY)
+        for candidate in (baseline, READ_ONLY + "# unrelated change\n", READ_ONLY + READ_ONLY[start:end]):
             with self.assertRaises(ValueError):
                 DEPLOY.render_fjord(baseline, candidate)
 
     def test_fjord_access_scope_preserves_private_group_and_other_settings(self):
-        prior = SOURCE.replace("[fjord-read, all-harness-mcps]", "[fjord-read]")
-        self.assertEqual(DEPLOY.render_fjord_access(prior, SOURCE), SOURCE)
-        for candidate in (SOURCE.replace("fjord-read, ", ""), SOURCE + "# unrelated\n",
-                          SOURCE.replace("allow_all_keys: false", "allow_all_keys: true")):
+        prior = READ_ONLY.replace("[fjord-read, all-harness-mcps]", "[fjord-read]")
+        self.assertEqual(DEPLOY.render_fjord_access(prior, READ_ONLY), READ_ONLY)
+        for candidate in (READ_ONLY.replace("fjord-read, ", ""), READ_ONLY + "# unrelated\n",
+                          READ_ONLY.replace("allow_all_keys: false", "allow_all_keys: true")):
             with self.assertRaises(ValueError):
                 DEPLOY.render_fjord_access(prior, candidate)
 

@@ -57,7 +57,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("url: http://tilbudstrolden-mcp:8000/mcp", CONFIG)
         self.assertIn("url: https://mcp.dinero.dk", CONFIG)
         server_names = re.findall(r"(?m)^  ([a-zA-Z0-9_-]+):$", CONFIG[CONFIG.index("mcp_servers:"):])
-        self.assertEqual(len(server_names), 11)
+        self.assertEqual(len(server_names), 12)
         self.assertNotIn("homecompute_openclaw", server_names)
         self.assertTrue(all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in server_names))
         self.assertEqual(len(re.findall(r"(?m)^      - (?:[a-z0-9_]+)$", CONFIG[CONFIG.index("  n8n:"):CONFIG.index("  homecompute_hermes:")])), 55)
@@ -86,7 +86,12 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("mcp_disabled_capabilities: [prompts, resources]", CONFIG)
 
     def test_fjord_has_only_the_four_private_read_tools(self) -> None:
-        fjord = CONFIG.split("  fjord:\n", 1)[1].split("  blender:\n", 1)[0]
+        fjord, upload = CONFIG.split("  fjord:\n", 1)[1].split("  blender:\n", 1)[0].split("  fjordimport:\n")
+        self.assertNotIn("import_statement", fjord)
+        self.assertIn("allowed_tools: [preview_statement, import_statement]", upload)
+        self.assertIn("access_groups: [openbot-fjord]", upload)
+        self.assertNotIn("all-harness-mcps", upload)
+        self.assertIn("allow_all_keys: false", upload)
         self.assertIn("url: http://192.168.30.122:18088/mcp/", fjord)
         self.assertIn("transport: http", fjord)
         self.assertIn("allow_all_keys: false", fjord)
@@ -105,6 +110,12 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertNotIn("all-harness-mcps", nod)
 
     def test_targeted_nod_grant_updates_only_the_owner_key(self) -> None:
+        self.check_grant("openbot-nod")
+
+    def test_targeted_fjord_grant_updates_only_the_owner_key(self) -> None:
+        self.check_grant("openbot-fjord")
+
+    def check_grant(self, group) -> None:
         code = runpy.run_path(str(ROOT / "scripts/setup-litellm-harness-mcp-access.py"))["LITELLM_CODE"]
         permission = {"mcp_access_groups": ["all-harness-mcps"], "mcp_servers": []}
         grants = {
@@ -128,14 +139,14 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
             return io.StringIO(json.dumps(value))
 
         with (patch("builtins.open", mock_open(read_data="synthetic-key")),
-              patch("sys.argv", ["-", "--openbot-nod-only"]),
+              patch("sys.argv", ["-", f"--{group}-only"]),
               patch("urllib.request.urlopen", request),
               patch("sys.stdout", new=io.StringIO())):
             exec(code, {})
             exec(code, {})
         self.assertEqual(writes, ["openbot-agent"])
         self.assertEqual(grants["openbot-agent"]["object_permission"]["mcp_access_groups"],
-                         ["all-harness-mcps", "openbot-nod"])
+                         ["all-harness-mcps", group])
         self.assertEqual(grants["hermes-agent"]["object_permission"], permission)
         self.assertEqual(grants["openbot-partner"]["object_permission"], permission)
 

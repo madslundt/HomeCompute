@@ -1051,6 +1051,14 @@ mcp_servers:
     available_on_public_internet: false
     access_groups: [fjord-read, all-harness-mcps]
     allowed_tools: [spending_summary, spending_period, spending_months, find_expenses]
+  fjordimport:
+    url: http://192.168.30.122:18088/mcp/
+    transport: http
+    description: Preview and import Fjord statements for the owner OpenBot server
+    allow_all_keys: false
+    available_on_public_internet: false
+    access_groups: [openbot-fjord]
+    allowed_tools: [preview_statement, import_statement]
   blender:
     url: http://blender-mcp:18096/mcp
     transport: http

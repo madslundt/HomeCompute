@@ -196,6 +196,17 @@ restart, pass `--previous-fjord-revision FULL_PRIOR_SHA` alongside
 file for the same base release and permits only the additional access group.
 Rollback restores the private Fjord registration.
 
+For the next step from the shared read registration, pass its SHA as
+`--previous-fjord-revision` with `--fjord-mcp`. The guard allows only the
+`fjordimport` alias and its two statement tools. Run the published
+`scripts/setup-litellm-harness-mcp-access.py --openbot-fjord-only` on Core
+as root to add the `openbot-fjord` grant to the owner OpenBot connection.
+Verify `fjordimport-preview_statement` and `fjordimport-import_statement`
+with that key. Other harnesses and the LAN catalog get no import grant.
+For rollback use the same two SHAs and flags with `rollback` to restore
+the shared read registration. Revoke the import group from the owner key
+and the routine's dedicated key when retiring the integration.
+
 The shared `blender` alias renders small CPU previews with a fixed Blender
 script and accepts only primitive scene data. Its read-only container uses
 the same Nixpkgs package as Paseo, accepts requests only from the LiteLLM

@@ -2,6 +2,14 @@
   "timezone": "Europe/Copenhagen",
   "routines": [
     {
+      "name": "Fjord monthly Bank Norwegian invoice",
+      "agent": "Hermes",
+      "frequency": "custom",
+      "expression": "0 18 16-20 * *",
+      "delivery": "agent chat",
+      "instruction": "fjord.txt"
+    },
+    {
       "name": "Personal and family interest watch",
       "agent": "Home Planner",
       "model": "Hermes / local-only / Extra high",

@@ -103,6 +103,23 @@ def render_fjord(baseline, source):
 
 
 def render_fjord_access(baseline, source):
+    # An existing shared read registration may acquire only this separate,
+    # OpenBot-specific two-tool alias. Never widen the read group's grants.
+    if "  fjordimport:\n" in source:
+        entry = """  fjordimport:
+    url: http://192.168.30.122:18088/mcp/
+    transport: http
+    description: Preview and import Fjord statements for the owner OpenBot server
+    allow_all_keys: false
+    available_on_public_internet: false
+    access_groups: [openbot-fjord]
+    allowed_tools: [preview_statement, import_statement]
+"""
+        if (baseline.count("    access_groups: [fjord-read, all-harness-mcps]\n") != 1
+                or "  fjordimport:\n" in baseline or source.count(entry) != 1
+                or source.replace(entry, "") != baseline):
+            raise ValueError("Expected only the private OpenBot import registration")
+        return source
     old = "    access_groups: [fjord-read]\n"
     new = "    access_groups: [fjord-read, all-harness-mcps]\n"
     if baseline.count(old) != 1 or baseline.replace(old, new) != source:

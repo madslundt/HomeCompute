@@ -12,7 +12,7 @@ LITELLM_CODE = r'''import json, sys, urllib.parse, urllib.request
 master = open('/run/secrets/litellm_master_key', encoding='utf-8').read().strip()
 base = 'http://127.0.0.1:4000'
 headers = {'Authorization': 'Bearer ' + master, 'Content-Type': 'application/json'}
-openbot_only = sys.argv[1:] == ['--openbot-nod-only']
+openbot_only = sys.argv[1:] in (['--openbot-nod-only'], ['--openbot-fjord-only'])
 targets = {'openbot-agent'} if openbot_only else {
     'hermes-desktop-mcp', 'hermes-agent', 'openbot-agent', 'opencode-home-core'}
 def request(path, body=None):
@@ -56,7 +56,10 @@ for alias in sorted(targets):
     changed = dict(permission)
     required_groups = {'all-harness-mcps'}
     if alias == 'openbot-agent':
-        required_groups.add('openbot-nod')
+        if sys.argv[1:] != ['--openbot-fjord-only']:
+            required_groups.add('openbot-nod')
+        if sys.argv[1:] != ['--openbot-nod-only']:
+            required_groups.add('openbot-fjord')
     changed['mcp_access_groups'] = sorted(set(groups) | required_groups)
     if 'no-mcp-servers' in servers:
         remaining = [server for server in servers if server != 'no-mcp-servers']
@@ -77,10 +80,12 @@ print(json.dumps({'all_mcp_access': verified, 'missing_harness_keys': sorted(tar
 '''
 
 
-def apply(runner=subprocess.run, *, openbot_nod_only: bool = False) -> None:
+def apply(runner=subprocess.run, *, openbot_nod_only: bool = False, openbot_fjord_only: bool = False) -> None:
     args = ["docker", "exec", "-i", CONTAINER, "python3", "-"]
     if openbot_nod_only:
         args.append("--openbot-nod-only")
+    if openbot_fjord_only:
+        args.append("--openbot-fjord-only")
     result = runner(
         args,
         input=LITELLM_CODE,
@@ -96,10 +101,12 @@ def apply(runner=subprocess.run, *, openbot_nod_only: bool = False) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--openbot-nod-only", action="store_true", help="reconcile only the owner OpenBot key")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--openbot-fjord-only", action="store_true", help="grant Fjord import to the owner OpenBot key")
+    scope.add_argument("--openbot-nod-only", action="store_true", help="reconcile only the owner OpenBot key")
     args = parser.parse_args()
     try:
-        apply(openbot_nod_only=args.openbot_nod_only)
+        apply(openbot_nod_only=args.openbot_nod_only, openbot_fjord_only=args.openbot_fjord_only)
     except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
         print(f"LiteLLM harness MCP access setup failed: {exc}", file=sys.stderr)
         raise SystemExit(1) from None

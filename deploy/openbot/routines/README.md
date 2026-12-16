@@ -41,3 +41,32 @@ Researcher to remember that topic preference in the agent's own memory.
 See [OpenBot recovery](../README.md#operations-and-recovery) for the application
 data lifecycle and [quiet routine runs](https://github.com/nightly-labs/openbot/blob/v0.82.0/docs/architecture/agents.md#quiet-routine-runs)
 for the notification behavior.
+
+## Monthly Bank Norwegian invoice
+
+The owner server's Hermes routine uses Local scripts and the signed-in Outlook
+browser. It checks at 18:00 Copenhagen time on the 16th through 20th. The
+workspace helper checks a monthly receipt before any mailbox work. It calls
+the two [private gateway tools](../../control-plane/README.md) over HTTPS.
+PDF bytes stay out of chat. A successful import or confirmed duplicate creates
+a receipt and deletes the working file. Failed uploads retain the staged file
+for the next attempt. Check the owner chat on failure, especially for browser
+sign-in or a rejected statement. Review and remove a rejected staged PDF before
+attempting a replacement. No OS scheduler is required.
+
+After the scoped gateway rollout and owner grant, use a clean published checkout.
+Run `python3 scripts/setup-openbot-fjord.py --provision-key --paused` once.
+This creates a dedicated virtual key with only the import group and stores it in
+the owner container's private persistent configuration. The server shares a Unix
+identity, so only trusted agents should run there. Omit `--provision-key` for
+subsequent updates. The installer reconciles only the named routine via the
+authenticated Local scripts interface, verifies discovery and reads back the
+saved instruction and schedule.
+
+On an eligible date run `python3 scripts/setup-openbot-fjord.py --test-at HH:MM`
+with an upcoming local time. Verify the browser download, preview and import,
+PDF removal and monthly receipt. Schedule another test to confirm the quiet
+skip, then run `python3 scripts/setup-openbot-fjord.py` to restore the normal
+time. Only then retire any prior timer. To roll back, run with `--paused`,
+restore the prior timer if required, and revoke the dedicated
+`openbot-fjord-routine` key when no longer used.
