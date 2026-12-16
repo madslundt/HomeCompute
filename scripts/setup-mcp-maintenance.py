@@ -20,7 +20,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
+from urllib.error import HTTPError
 
 DEST = Path('/opt/homecompute/mcp-maintenance')
 CONTROLLER = Path('/opt/homecompute/infrastructure-maintenance')
@@ -119,7 +121,7 @@ Environment=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 Environment=PYTHONDONTWRITEBYTECODE=1
 UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy SSH_AUTH_SOCK
 UMask=0077
-TimeoutStartSec=3600
+TimeoutStartSec=7300
 TimeoutStopSec=20
 KillMode=control-group
 Restart=no
@@ -268,6 +270,7 @@ def read_attempts():
 def run_weekly(controller, prepare):
     """The root ledger reserves an attempt before execution, including crashes."""
     attempts, rows = read_attempts(), []
+    waited_for_quota = False
     for component in COMPONENTS:
         row, attempted = {'component': component}, False
         previous = attempts.get(component, {})
@@ -277,7 +280,23 @@ def run_weekly(controller, prepare):
             continue
         try:
             output = STATE / ('weekly-' + uuid.uuid4().hex + '.json')
-            metadata = prepare(controller, component, output)
+            while True:
+                try:
+                    metadata = prepare(controller, component, output)
+                    break
+                except HTTPError as error:
+                    # Only release discovery can retry. No registered plan, deploy
+                    # lock, execution or open response is held during the wait.
+                    with error:
+                        if (waited_for_quota or error.code not in {403, 429}
+                                or not error.url.startswith('https://api.github.com/repos/')
+                                or error.headers.get('X-RateLimit-Remaining') != '0'):
+                            raise
+                        delay = int(error.headers['X-RateLimit-Reset']) - int(time.time())
+                        if not 0 <= delay <= 3600:
+                            raise
+                    waited_for_quota = True
+                    time.sleep(delay + 5)
             registration = controller.register(metadata['plan_file'])
             for key in ('installed', 'candidate'):
                 value = metadata[key]

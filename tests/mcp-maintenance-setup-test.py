@@ -106,7 +106,7 @@ class McpMaintenanceSetupTest(unittest.TestCase):
         service, timer = setup.service(), setup.timer()
         self.assertIn('User=root\n', service)
         self.assertIn('Type=oneshot\n', service)
-        self.assertIn('TimeoutStartSec=3600\n', service)
+        self.assertIn('TimeoutStartSec=7300\n', service)
         self.assertIn('Restart=no\n', service)
         self.assertIn(' --weekly\n', service)
         self.assertIn('OnCalendar=Mon *-*-* 09:20:00 Europe/Copenhagen\n', timer)
@@ -138,6 +138,30 @@ class McpMaintenanceSetupTest(unittest.TestCase):
         result = self.weekly(controller, unsafe)
         self.assertTrue(all(r['status'] == 'failed' for r in result['components']))
         self.assertNotIn('DO-NOT-LEAK', json.dumps(result))
+
+    def test_weekly_waits_once_only_for_a_bounded_github_quota_reset_before_registration(self):
+        from urllib.error import HTTPError
+        def refused(reset, code=403, remaining='0'):
+            return HTTPError('https://api.github.com/repos/owner/project/releases/latest', code,
+                             'refused', {'X-RateLimit-Reset': reset, 'X-RateLimit-Remaining': remaining}, None)
+
+        current = ValueError('no increasing stable MCP release')
+        for errors, waits, states in [
+                ([refused('1050'), current, current], 1, ['current', 'current']),
+                ([refused('1050'), refused('1050'), refused('1050')], 1, ['failed', 'failed']),
+                ([refused('5000'), refused('1001', 401)], 0, ['failed', 'failed']),
+                ([refused('1010', remaining='50'), refused('invalid')], 0, ['failed', 'failed'])]:
+            controller = Controller()
+            with patch.object(setup.time, 'time', return_value=1000), patch.object(setup.time, 'sleep') as sleep:
+                def check(*args):
+                    raise errors.pop(0)
+                result = self.weekly(controller, check)
+                self.assertEqual(sleep.call_count, waits)
+                if waits:
+                    sleep.assert_called_once_with(55)
+                self.assertFalse(errors)
+                self.assertFalse(controller.registered)
+                self.assertEqual([r['status'] for r in result['components']], states)
 
     def test_failed_uncertain_and_interrupted_attempts_never_retry(self):
         for status in ('precheck_failed', 'uncertain'):

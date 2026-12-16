@@ -134,6 +134,9 @@ Dependabot proposes base changes for repository builds. A pull request does
 not authorize a new application build on the host.
 
 On Mondays at 09:20 the separate MCP builder checks Aula and Tilbudstrølden.
+If GitHub reports an exhausted hourly quota during release discovery, the job
+waits once for the indicated reset (at most one hour plus five seconds) and
+checks again before registering a plan. The retry never replays an execution.
 It checks both production env inputs, applies pinned patches, tests and audits
 the build, then verifies discovery from n8n after replacement. A migration
 signal, incomplete upstream comparison or major release requires approval.
