@@ -72,7 +72,9 @@ def set_vision(value):
 
 
 def read_vision():
-    value = json.loads(hermes_config("get", KEY, "--json"))
+    # Hermes masks credential-shaped values even in JSON. Capture the scoped
+    # raw value privately so the fixed local placeholder can be verified.
+    value = json.loads(hermes_config("get", KEY, "--json", "--raw"))
     if not isinstance(value, dict):
         raise RuntimeError("Hermes vision settings must be a mapping")
     return value

@@ -5,6 +5,7 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 CONFIGURE = Path(__file__).resolve().parents[1] / "deploy/openbot/vision-configure.py"
 spec = importlib.util.spec_from_file_location("vision_configure", CONFIGURE)
@@ -31,6 +32,11 @@ class VisionFallbackTest(unittest.TestCase):
         route.base_info = policy.BASE_URL
         route.task = "compression"
         self.assertEqual(list(scope["fallback"](TimeoutError(), route)), ["other provider"])
+
+    def test_readback_uses_the_unmasked_local_placeholder(self):
+        with patch.object(policy, "hermes_config", return_value='{"api_key":"local"}') as get:
+            self.assertEqual(policy.read_vision(), {"api_key": "local"})
+            get.assert_called_once_with("get", "auxiliary.vision", "--json", "--raw")
 
     def test_patch_is_reversible_and_rejects_source_changes(self):
         enabled = policy.patched_auxiliary(self.upstream, True)
