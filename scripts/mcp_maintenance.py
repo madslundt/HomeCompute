@@ -15,6 +15,7 @@ import time
 import urllib.request
 import uuid
 
+from core_image_policy import safe_comparison
 from infrastructure_maintenance import (ENV, MAX_OUTPUT, bounded_run, canonical,
     identifier, root_json, trusted_path, validate_plan)
 from infrastructure_update_policy import SEMVER, classify_version
@@ -86,18 +87,7 @@ def migration_review(repo, baseline, commit):
         return True
     try:
         diff = fetch(f'https://api.github.com/repos/{repo}/compare/{baseline}...{commit}', limit=2097152)
-        files = diff.get('files')
-        if (diff.get('status') != 'ahead' or not isinstance(files, list) or not 0 < len(files) < 300
-                or diff.get('merge_base_commit', {}).get('sha') != baseline):
-            return True
-        for change in files:
-            text = change['filename'] + ' ' + change.get('previous_filename', '')
-            if change.get('changes', 0) and not change.get('patch'):
-                return True
-            if re.search(r'migrat|schema[-_ ]?version|breaking change|\.sql\b|alter table|drop table',
-                         text + ' ' + change.get('patch', ''), re.I):
-                return True
-        return False
+        return diff['base_commit']['sha'] != baseline or not safe_comparison(diff)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return True
 

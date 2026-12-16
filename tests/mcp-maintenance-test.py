@@ -48,11 +48,14 @@ class PolicyTests(unittest.TestCase):
                 m.recipe(text, 'main; touch /tmp/unsafe')
 
     def test_migration_and_incomplete_upstream_diffs_require_approval(self):
-        diff = {'status': 'ahead', 'merge_base_commit': {'sha': 'a' * 40}}
+        diff = {'status': 'ahead', 'base_commit': {'sha': 'a' * 40}, 'merge_base_commit': {'sha': 'a' * 40}}
+        safe = dict(filename='src/tool.ts', changes=1, patch='+return true')
         for files, held in [([], True), ([{'filename': 'src/tool.ts', 'changes': 5}], True),
-                            ([{'filename': 'db/001.sql'}], True),
-                            ([{'filename': 'src/tool.ts', 'patch': '+ALTER TABLE messages'}], True),
-                            ([{'filename': 'src/tool.ts', 'patch': '+return true'}], False)]:
+                            ([dict(safe, changes=2)], True),
+                            ([dict(safe, filename='db/model.ts')], True),
+                            ([dict(safe, filename='db/001.sql')], True),
+                            ([dict(safe, patch='+ALTER TABLE messages')], True),
+                            ([safe], False)]:
             with patch.object(m, 'fetch', return_value=dict(diff, files=files)):
                 self.assertEqual(m.migration_review('repo', 'a' * 40, 'b' * 40), held)
 

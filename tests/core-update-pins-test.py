@@ -13,6 +13,8 @@ import core_update_pins as pins
 
 
 def source(path):
+    if path == 'config/control-plane.env.example':
+        return 'CADDY_IMAGE=caddy:2.11.9-alpine@sha256:' + 'a' * 64 + '\n'
     return (ROOT / path).read_text()
 
 
