@@ -8,16 +8,22 @@ source "$script_dir/lib/config.sh"
 catalog="$script_dir/../config/model-catalog.json"
 state=/var/lib/homecompute-qwen4-trial
 previous="$state/previous-container"
+controller=homecompute-comfyui-control.service
+controller_config=/etc/homecompute/image-mode.json
+controller_backup="$state/image-mode.previous.json"
+controller_status=http://127.0.0.1:8189/control/api
+controller_proxy=http://127.0.0.1:18400
 operator=madslundt
 container=homecompute-qwen4-trial
 predecessor=qwen38-flash-ultrafast
 predecessor_url=http://127.0.0.1:18300
 command="${1:-help}"
+interrupt=false
 
 die() { printf 'Qwen4 trial: %s\n' "$*" >&2; exit 1; }
 log() { printf 'Qwen4 trial: %s\n' "$*"; }
 usage() {
-  printf '%s\n' 'Usage: setup-compute-qwen4-trial.sh {prepare|activate|smoke|status|restore}' \
+  printf '%s\n' 'Usage: setup-compute-qwen4-trial.sh {prepare|activate [--interrupt]|smoke|status|restore}' \
     'Prepare runs as the Spark operator. Activate and restore run as root from the active release.'
 }
 
@@ -165,18 +171,55 @@ body = {
     "max_tokens": 32,
     "chat_template_kwargs": {"enable_thinking": False},
 }
-request = urllib.request.Request(
-    f"{base}/v1/chat/completions",
-    data=json.dumps(body).encode(),
-    headers={"Content-Type": "application/json"},
+def chat(payload):
+    request = urllib.request.Request(
+        f"{base}/v1/chat/completions",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with client.open(request, timeout=90) as response:
+        result = json.load(response)
+    if result.get("model") != name:
+        raise SystemExit("Qwen4 responded with an unexpected model ID")
+    return result["choices"][0]["message"]
+
+
+content = chat(body).get("content")
+if not isinstance(content, str) or not content.strip():
+    raise SystemExit("Qwen4 did not return a usable chat completion")
+body.update(
+    max_tokens=192,
+    messages=[{"role": "user", "content": "Call report_status with status set to ready."}],
+    tool_choice="required",
+    tools=[{"type": "function", "function": {
+        "name": "report_status",
+        "description": "Report a status.",
+        "parameters": {
+            "type": "object",
+            "properties": {"status": {"type": "string", "enum": ["ready"]}},
+            "required": ["status"],
+            "additionalProperties": False,
+        },
+    }}],
 )
-with client.open(request, timeout=90) as response:
-    output = json.load(response)
-    content = output["choices"][0]["message"].get("content")
-    if output.get("model") != name or not isinstance(content, str) or not content.strip():
-        raise SystemExit("Qwen4 did not return a usable chat completion")
-print(f"{name}: model listing and synthetic chat passed")
+calls = chat(body).get("tool_calls", [])
+if (len(calls) != 1 or calls[0]["function"]["name"] != "report_status"
+        or json.loads(calls[0]["function"]["arguments"]) != {"status": "ready"}):
+    raise SystemExit("Qwen4 did not return the required synthetic tool call")
+print(f"{name}: model listing, synthetic chat and required tool call passed")
 PY
+}
+
+install_controller_config() {
+  local source="$1" temporary
+  temporary="$(mktemp "$controller_config.qwen4.XXXXXXXX")"
+  install -m 0600 "$source" "$temporary"
+  mv -Tf -- "$temporary" "$controller_config"
+}
+
+controller_ready() {
+  curl --noproxy '*' -fsS --max-time 5 "$controller_status/llm-status" |
+    jq -e '.available and .state == "ready"' >/dev/null
 }
 
 restore() {
@@ -186,20 +229,30 @@ restore() {
   [[ "$old" =~ ^[0-9a-f]{64}$ ]] || die 'The previous container record is invalid'
   [[ "$(docker inspect -f '{{.Id}}' "$predecessor")" == "$old" ]] ||
     die 'The previous Qwen3.8 container identity changed; rollback is still pending'
+  [[ -f "$controller_backup" ]] || die 'The previous controller configuration is missing'
+  systemctl stop "$controller" || die 'Could not stop the controller; rollback is still pending'
   managed="$(docker ps -a -q --filter "name=^/$container$" --no-trunc)"
   if [[ -n "$managed" ]]; then
     [[ "$(docker inspect -f '{{index .Config.Labels "homecompute.managed"}}' "$managed")" == qwen4-trial ]] ||
       die 'Conflicting container name; rollback is still pending'
     docker rm -f "$managed" >/dev/null || die 'Could not stop the trial; rollback is still pending'
   fi
+  install_controller_config "$controller_backup"
   docker start "$old" >/dev/null || die 'Could not restart Qwen3.8; rollback is still pending'
   local deadline=$((SECONDS + 900))
   until curl --noproxy '*' -fsS --max-time 3 "$predecessor_url/health" >/dev/null 2>&1; do
     (( SECONDS < deadline )) || die 'Qwen3.8 has not passed readiness; rollback is still pending'
     sleep 5
   done
+  systemctl start "$controller" || die 'Could not restore the controller; rollback is still pending'
+  deadline=$((SECONDS + 30))
+  until controller_ready 2>/dev/null; do
+    (( SECONDS < deadline )) || die 'The restored controller has not passed readiness'
+    sleep 2
+  done
   rm -- "$previous"
-  log 'The previous Qwen3.8 container passed readiness'
+  rm -f -- "$controller_backup" "$state/image-mode.qwen4.json"
+  log 'The previous Qwen3.8 container and private proxy passed readiness'
 }
 
 rollback_on_failure() {
@@ -213,7 +266,7 @@ rollback_on_failure() {
 }
 
 activate() {
-  local image old metrics deadline
+  local image old metrics counts deadline
   [[ ! -e "$previous" && ! -L "$previous" ]] || die 'Run smoke or restore for the existing trial'
   [[ -z "$(docker ps -a -q --filter "name=^/$container$")" ]] || die 'A container already uses the trial name'
   [[ -f "$cache/prepare.lock" ]] || die 'Run prepare before activating'
@@ -224,20 +277,38 @@ activate() {
   old="$(docker inspect -f '{{.Id}} {{.State.Running}} {{index .Config.Labels "homecompute.managed"}}' "$predecessor")"
   [[ "$old" =~ ^([0-9a-f]{64})\ true\ flash-next$ ]] || die 'The expected managed Qwen3.8 UltraFast container is not running'
   old="${BASH_REMATCH[1]}"
-  metrics="$(curl --noproxy '*' -fsS --max-time 10 "$predecessor_url/metrics")" || die 'Cannot confirm that Qwen3.8 is idle'
-  awk '
-    /^vllm:num_requests_running[{ ]/ { running++; if ($NF != 0) active++ }
-    /^vllm:num_requests_waiting[{ ]/ { waiting++; if ($NF != 0) active++ }
-    END { exit !(running && waiting && !active) }
-  ' <<<"$metrics" || die 'Qwen3.8 is serving or queued, or its idle metrics are unavailable'
+  systemctl is-active --quiet "$controller" || die 'The text controller is not active'
+  curl --noproxy '*' -fsS --max-time 5 "$controller_status/status" |
+    jq -e '.mode == "text" and .text_running and .text_ready and (.comfy_running | not)' >/dev/null ||
+    die 'The text controller is not in its healthy text mode'
+  [[ -f "$controller_config" && ! -L "$controller_config" &&
+     "$(stat -c '%u:%a' "$controller_config")" == 0:600 ]] || die 'Untrusted text controller configuration'
+  jq -e --arg old "$predecessor" --arg url "$predecessor_url" \
+    '.default_text.container == $old and .default_text.base_url == $url' "$controller_config" >/dev/null ||
+    die 'The text controller does not own the expected Qwen3.8 endpoint'
 
+  metrics="$(curl --noproxy '*' -fsS --max-time 10 "$predecessor_url/metrics")" || die 'Cannot read Qwen3.8 request metrics'
+  counts="$(awk '
+    /^vllm:num_requests_running[{ ]/ { running++; active += $NF }
+    /^vllm:num_requests_waiting[{ ]/ { waiting++; queued += $NF }
+    END { if (!running || !waiting) exit 1; printf "%d %d", active, queued }
+  ' <<<"$metrics")" || die 'Qwen3.8 request metrics are unavailable'
+  if [[ "$counts" != '0 0' ]]; then
+    [[ "$interrupt" == true ]] || die 'Qwen3.8 is busy; wait for its queue or explicitly authorize --interrupt'
+    log "Authorized interruption with request counts (running queued) $counts"
+  fi
+
+  install -m 0600 "$controller_config" "$controller_backup"
+  jq -e --arg container "$container" --arg url "$url" --arg name "$served_name" \
+    '.default_text = {container:$container, base_url:$url, display_name:$name, health_path:"/v1/models"}'     "$controller_backup" >"$state/image-mode.qwen4.json"
   printf '%s\n' "$old" >"$previous.tmp"
   mv -f -- "$previous.tmp" "$previous"
   trap rollback_on_failure EXIT
   trap 'exit 130' INT TERM HUP
+  systemctl stop "$controller"
   docker stop "$old" >/dev/null
   docker run --detach --pull never --name "$container" --label homecompute.managed=qwen4-trial \
-    --restart unless-stopped --gpus all --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --restart no --gpus all --read-only --cap-drop ALL --security-opt no-new-privileges \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=2g --shm-size=1g --log-driver local \
     --publish "127.0.0.1:$port:8080" --user "$(id -u "$operator"):$(id -g "$operator")" \
     --mount "type=bind,src=$model_dir,dst=/model,readonly" \
@@ -248,7 +319,8 @@ activate() {
     --env TF_FLASHNEXT_HC_FP8=1 --env TF_FLASHNEXT_POOLED_FP8=1 --env TF_FLASHNEXT_MOE_DECODE_FP8=1 \
     --env TF_FLASHNEXT_CHUNK=4352 "$image" serve /model --name "$served_name" --backend cuda \
     --host 0.0.0.0 --port 8080 --context "$context" --parallel "$parallel" --kv-cache "$kv_dtype" \
-    --prompt-cache-gib "$prompt_cache" --max-tokens "$generation_tokens" --no-thinking --drafter /drafter >/dev/null
+    --prompt-cache-gib "$prompt_cache" --max-tokens "$generation_tokens" --no-thinking \
+    --no-update-check --snapshot-dir none --max-snapshots 0 --drafter /drafter >/dev/null
   deadline=$((SECONDS + 900))
   until curl --noproxy '*' -fsS --max-time 3 "$url/v1/models" >/dev/null 2>&1; do
     [[ "$(docker inspect -f '{{.State.Running}}' "$container")" == true ]] || die 'Qwen4 exited before readiness'
@@ -256,13 +328,30 @@ activate() {
     sleep 5
   done
   smoke
+  install_controller_config "$state/image-mode.qwen4.json"
+  systemctl start "$controller"
+  deadline=$((SECONDS + 30))
+  until controller_ready 2>/dev/null; do
+    (( SECONDS < deadline )) || die 'Qwen4 proxy readiness timed out'
+    sleep 2
+  done
+  curl --noproxy '*' -fsS --max-time 5 "$controller_proxy/v1/models" |
+    jq -e --arg model "$served_name" 'any(.data[]; .id == $model)' >/dev/null ||
+    die 'The private proxy did not advertise Qwen4'
   trap - EXIT INT TERM HUP
-  log "Running at $url/v1 with image $image"
+  log "Running at $url/v1 through the private text controller with image $image"
 }
 
 case "$command" in
   help|-h|--help) usage; exit 0 ;;
-  prepare|activate|smoke|status|restore) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
+  activate)
+    if [[ $# == 2 && "$2" == --interrupt ]]; then
+      interrupt=true
+    elif [[ $# != 1 ]]; then
+      usage >&2; exit 2
+    fi
+    ;;
+  prepare|smoke|status|restore) [[ $# == 1 ]] || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
 [[ "$(hostname -s)" == home-spark && "$(uname -m)" == aarch64 ]] || die 'Run on the ARM64 home-spark host'

@@ -14,7 +14,8 @@
         "chat_completions"
       ],
       "capabilities": [
-        "chat"
+        "chat",
+        "tools"
       ]
     },
     "vllm-qwen": {
@@ -178,10 +179,11 @@
         "mia-qwen4-tensorfold"
       ],
       "capabilities": [
-        "chat"
+        "chat",
+        "tools"
       ],
       "qualification": {
-        "general": "candidate"
+        "automation": "candidate"
       },
       "drafter": {
         "upstream_model_id": "RadixArk/Qwen4-35B-A3B-Dflash2",
@@ -368,9 +370,10 @@
       "host_role": "compute-gb10",
       "network_scope": "private_local",
       "runtime_profile": "mia-qwen4-tensorfold",
-      "endpoint_env": "COMPUTE_QWEN4_TRIAL_BASE_URL",
+      "endpoint_env": "COMPUTE_AUTOMATION_CANDIDATE_BASE_URL",
       "compute_host_port": 18440,
       "served_model_name": "Qwen4-35B-FP8",
+      "supports_reasoning": true,
       "context_tokens": 65536,
       "concurrency": 2,
       "lifecycle": "operator-on-demand",

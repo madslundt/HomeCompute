@@ -223,12 +223,11 @@ The [Qwen4 trial](https://github.com/madslundt/HomeCompute/issues/241) uses the
 standard Qwen FP8 checkpoint, RadixArk DFlash2, and the pinned MiaAI Lab
 TensorFold recipe. The [model catalog](../../config/model-catalog.json) records
 the model, recipe, CUDA images, and serving settings for the 64K, two-stream
-text profile. Port 18440 is bound to Spark loopback. The trial is an exclusive
-swap with the managed Flash-Next UltraFast container. Consumers of
-`automation-moe` will lose that backend while the trial is active.
+text profile. The existing private text proxy serves the trial through the
+`automation-moe` candidate alias after local qualification.
 
 Run preparation as the Spark operator from the selected published release.
-The resumable Hugging Face snapshots and local image ID are stored under
+Resumable Hugging Face snapshots and the local image ID are stored under
 `~/.cache/homecompute/qwen4-spark-trial`. Allow at least 61 GB for weights
 plus space for the Docker build. Preparation leaves the serving containers
 running.
@@ -238,12 +237,15 @@ running.
 ./scripts/setup-compute-qwen4-trial.sh status
 ```
 
-Deploy the exact revision with the
+Deploy the exact revision to Spark with the
 [HomeCompute release wrapper](../../docs/homecompute-operations.md#deploy-one-host).
-Once the workload is idle, activate from the Spark release using the host's
-interactive sudo. Both commands share the text-model lock. Activation
-records the previous container ID and restores it if Qwen4 startup or
-synthetic chat fails. Speech containers stay running.
+Activate from the Spark release using the host's interactive sudo after the
+workload is idle. Use `activate --interrupt` for an explicitly authorized stop
+with running or queued requests. The switch records the exact Flash-Next
+container and the existing controller configuration before pausing the
+controller. Qwen4 must pass synthetic chat and required tool-call checks before
+the controller resumes with Qwen4 as its default text backend. Activation
+failure restores the previous controller configuration and Qwen3.8 container.
 
 ```bash
 sudo /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh activate
@@ -251,11 +253,15 @@ sudo /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh activate
 /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh status
 ```
 
-Use the Spark-local OpenAI-compatible endpoint at
-`http://127.0.0.1:18440/v1` with model `Qwen4-35B-FP8`. Restore the
-previous backend through the same release. If activation was interrupted,
-restore finishes recovery using the saved container ID without fetching
-artifacts.
+Once Spark reports Qwen4 through the private proxy, publish and deploy the
+reviewed gateway revision to `home-core` to apply the rendered LiteLLM routing change. Verify chat and tool
+calls using an existing credential scoped to `automation-moe`. The Spark-local
+endpoint is `http://127.0.0.1:18440/v1` with model `Qwen4-35B-FP8`.
+
+For rollback, restore the previous backend and controller configuration from the
+Spark release, then redeploy the previous gateway revision. If activation was
+interrupted, `restore` uses the saved container ID and configuration without
+fetching artifacts.
 
 ```bash
 sudo /srv/homecompute/current/scripts/setup-compute-qwen4-trial.sh restore
