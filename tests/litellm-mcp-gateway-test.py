@@ -142,6 +142,13 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertNotIn("homeassistant-assist", (ROOT / "scripts/setup-litellm-harness-mcp-access.py").read_text())
         self.assertCountEqual([line.removeprefix("      - ") for line in tools.splitlines()], [
             "homeassistant__GetLiveContext", "intent__HassTurnOn", "intent__HassTurnOff",
+            "hygge_dashboard__get_shopping_list",
+            "hygge_dashboard__get_discounts",
+            "hygge_dashboard__search_inventory",
+            "hygge_dashboard__get_expiring_items",
+            "hygge_dashboard__get_meal_plan",
+            "hygge_dashboard__get_energy_plan",
+            "hygge_dashboard__get_electricity_prices",
             "intent__HassSetPosition", "intent__HassStopMoving", "light__HassLightSet",
             "climate__HassClimateSetTemperature", "fan__HassFanSetSpeed",
             "humidifier__HassHumidifierMode", "humidifier__HassHumidifierSetpoint",

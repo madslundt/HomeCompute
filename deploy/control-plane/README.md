@@ -353,7 +353,15 @@ individual URL ignores the main URL's read-only setting. Review Assist exposure
 and user permissions before granting access, especially for locks, doors and
 scenes that can trigger other actions. The gateway allowlist permits live
 state lookup and device commands. It excludes general action calls, script
-tools, calendars and to-do lists.
+tools, calendars and generic to-do operations.
+
+The same alias allows seven read-only queries from the HA repository's
+`hygge_dashboard` integration. These read household shopping, cached offers,
+inventory, expiry dates, meals, the battery plan and electricity prices.
+They are an explicit grant independent of voice exposure. Results can reach
+a bot's selected model provider. The HA integration checks the local login
+and request identity at discovery and invocation. Keep both bots on the
+individual Assist URL with their separate credentials.
 
 The gateway registration and bot enrollment are separate. Only grant
 `homeassistant-assist` to `openbot-agent` and `grokbot-mcp`. OpenBot shares
@@ -364,15 +372,19 @@ Assistant credentials out of bot headers and logs. They can carry broader
 permissions outside MCP. The gateway-to-appliance hop uses plain HTTP on
 the trusted services LAN.
 
-For a LiteLLM-only upgrade of the existing delegated alias, first verify
+Deploy and restart Home Assistant with the reviewed integration first.
+For a LiteLLM-only upgrade of the existing per-user alias, first verify
 the mounts in the [Goma rollout](#scoped-rollout-over-outlook-drafts).
-Use that command with the reviewed Home Assistant revision, replacing
+Use that command with the reviewed dashboard gateway revision, replacing
 `--goma-mcp` with
-`--homeassistant-mcp --previous-assist-revision 98abf357e5e9d7e8a8fb05bd93054605ea2fc6f0 --previous-goma-revision ee32eed79aea924f5703a35d6390442ea412043f`.
-Keep all four earlier revision arguments. The guard checks the prior mounts
-and allows only the authentication change. Use `rollback` with the same
-arguments to restore the delegated alias. This leaves runtime grants and
-accounts intact.
+`--homeassistant-mcp --previous-assist-revision 0c4848fa58a53dcf79dd3666bae24dc76dfa512d --previous-goma-revision ee32eed79aea924f5703a35d6390442ea412043f`.
+Keep all four earlier revision arguments. Verify the prior Assist mount
+matches the per-user revision before applying. The guard allows only
+the seven additional tools. If still using the delegated mount, first
+apply the per-user revision with the delegated revision
+`98abf357e5e9d7e8a8fb05bd93054605ea2fc6f0` as the previous Assist revision.
+Use `rollback` with the same arguments as the upgrade to restore its prior
+mount. Runtime grants and accounts remain intact.
 
 After deploying the gateway, inspect enrollment from the reviewed published
 checkout. Repeat with `--apply` after the final dash inside the SSH command
@@ -394,7 +406,12 @@ credential and dedicated account, then repeat enrollment and verify access.
 
 Verify the aggregate `tools/list` through each bot's own connection. Check
 for `homeassistant-homeassistant__GetLiveContext` and the exposed controls.
-Call only the state lookup with `{"domain":"light"}` and discard the results.
+Expect seven additional names with prefix `homeassistant-hygge_dashboard__`
+and suffixes `get_shopping_list`, `get_discounts`, `search_inventory`,
+`get_expiring_items`, `get_meal_plan`, `get_energy_plan`, and
+`get_electricity_prices`. Refresh the tool lists on both clients. Check
+each with an empty argument object and discard the household payloads.
+Check the state lookup with `{"domain":"light"}` and discard the results.
 Check that keyless LAN clients cannot select the alias. Test writes with a
 fixture.
 

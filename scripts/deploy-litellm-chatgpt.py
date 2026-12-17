@@ -122,7 +122,25 @@ ASSIST_AUTH = ASSIST_PREFIX + """    auth_type: oauth2
 """
 
 
-def render_assist_auth(baseline: str, source: str) -> str:
+ASSIST_ANCHOR = "      - homeassistant__GetLiveContext\n"
+DASHBOARD_TOOLS = """      - hygge_dashboard__get_shopping_list
+      - hygge_dashboard__get_discounts
+      - hygge_dashboard__search_inventory
+      - hygge_dashboard__get_expiring_items
+      - hygge_dashboard__get_meal_plan
+      - hygge_dashboard__get_energy_plan
+      - hygge_dashboard__get_electricity_prices
+"""
+
+
+def render_assist_upgrade(baseline: str, source: str) -> str:
+    """Upgrade the verified prior Assist mount without changing any other grants."""
+    if baseline.count(ASSIST_AUTH) == 1 and DASHBOARD_TOOLS not in baseline:
+        if (baseline.count(ASSIST_ANCHOR) == 1
+                and baseline.replace(ASSIST_ANCHOR, ASSIST_ANCHOR + DASHBOARD_TOOLS) == source):
+            return source
+        raise ValueError("Expected only the seven dashboard reads")
+
     if baseline.count(ASSIST_DELEGATED) != 1 or baseline.replace(ASSIST_DELEGATED, ASSIST_AUTH) != source:
         raise ValueError("Expected only the Assist per-user authentication change")
     return source
@@ -132,10 +150,13 @@ def render_homeassistant(baseline: str, source: str) -> str:
     """Pin the reviewed Assist endpoint, credential policy and exact tool list."""
     digest = "f7c50d68272d25e539a828757e309608accb3ae986925c82d36a5686ad3d733f"
     entries = re.findall(r"^  homeassistant:\n(?:    [^\n]+\n)+", source, re.M)
-    if ("  homeassistant:\n" in baseline or len(entries) != 1
-            or hashlib.sha256(entries[0].replace(ASSIST_AUTH, ASSIST_DELEGATED).encode()).hexdigest() != digest
-            or source.replace(entries[0], "") != baseline):
+    if "  homeassistant:\n" in baseline or len(entries) != 1 or source.replace(entries[0], "") != baseline:
         raise ValueError("Expected only the reviewed Home Assistant MCP registration")
+    entry = entries[0]
+    if entry.startswith(ASSIST_AUTH):
+        entry = entry.replace(ASSIST_ANCHOR + DASHBOARD_TOOLS, ASSIST_ANCHOR, 1)
+    if hashlib.sha256(entry.replace(ASSIST_AUTH, ASSIST_DELEGATED).encode()).hexdigest() != digest:
+        raise ValueError("Unexpected Home Assistant MCP settings or tools")
     return source
 
 
@@ -424,7 +445,7 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
                 raise ValueError("Expected a distinct prior Home Assistant revision")
             prior = STATE / directory / f"{base_revision}-{previous_assist_revision}.yaml"
             render_homeassistant(baseline.read_text(), prior.read_text())
-            baseline, render = prior, render_assist_auth
+            baseline, render = prior, render_assist_upgrade
         container = inspection()
         current = mounted_source(container)
         if current not in (baseline, generated):
@@ -454,7 +475,7 @@ def main():
     parser.add_argument("revision")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--homeassistant-mcp", action="store_true", help="Apply only the private Assist MCP change")
-    parser.add_argument("--previous-assist-revision", help="Upgrade the existing delegated Assist alias")
+    parser.add_argument("--previous-assist-revision", help="Upgrade the existing private Assist alias")
     parser.add_argument("--previous-goma-revision", help="Preserve the active scoped Goma rollout")
     scope.add_argument("--goma-mcp", action="store_true", help="Add only private Goma MCP and its callback origin")
     parser.add_argument("--previous-drafts-revision", help="Preserve the active scoped Outlook drafts rollout")

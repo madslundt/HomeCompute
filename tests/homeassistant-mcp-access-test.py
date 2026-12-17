@@ -26,7 +26,7 @@ class AccessTests(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / 'deploy/control-plane/litellm-config.yaml').read_text()
         entry = source.split('  homeassistant:\n', 1)[1].split('  goma:\n', 1)[0]
         tools = sorted(re.findall('^      - (.+)$', entry, re.M))
-        self.assertEqual(len(tools), 25)
+        self.assertEqual(len(tools), 32)
         self.assertEqual(hashlib.sha256('\n'.join(tools).encode()).hexdigest(), access['TOOLS_SHA256'])
 
     def test_session_revoked_even_when_user_is_privileged(self):

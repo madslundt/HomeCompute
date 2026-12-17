@@ -180,7 +180,9 @@ For [Home Assistant device control](../control-plane/README.md#home-assistant-de
 enroll the owner separately on Home Core. LiteLLM supplies the owner's
 dedicated Assist credential. Leave the existing MCP connection and headers
 unchanged. All OpenBot agents using this connection can read and control
-devices exposed to Assist, and cloud models may receive tool results.
+devices exposed to Assist. They can also read shared shopping, discounts,
+stock, expiry, meals and energy data through the seven `hygge_dashboard`
+queries. Cloud models may receive tool results.
 
 For Goma, use a separate authorization code flow for the owner key. Start
 a loopback client with a random state and S256 PKCE, then open
