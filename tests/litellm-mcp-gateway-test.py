@@ -57,7 +57,7 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("url: http://tilbudstrolden-mcp:8000/mcp", CONFIG)
         self.assertIn("url: https://mcp.dinero.dk", CONFIG)
         server_names = re.findall(r"(?m)^  ([a-zA-Z0-9_-]+):$", CONFIG[CONFIG.index("mcp_servers:"):])
-        self.assertEqual(len(server_names), 15)
+        self.assertEqual(len(server_names), 16)
         self.assertNotIn("homecompute_openclaw", server_names)
         self.assertTrue(all(re.fullmatch(r"[a-zA-Z0-9_]+", name) for name in server_names))
         self.assertEqual(len(re.findall(r"(?m)^      - (?:[a-z0-9_]+)$", CONFIG[CONFIG.index("  n8n:"):CONFIG.index("  homecompute_hermes:")])), 55)
@@ -126,6 +126,31 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
             "object_permission": {"mcp_servers": ["g"]}}))
         self.assertEqual(delete.args[0], "/key/delete")
         self.assertRegex(delete.args[1]["keys"][0], r"^[a-f0-9]{64}$")
+
+    def test_homeassistant_requires_a_private_grant_and_delegated_device_access(self) -> None:
+        entry = CONFIG.split("  homeassistant:\n", 1)[1].split("  goma:\n", 1)[0]
+        settings, tools = entry.split("    allowed_tools:\n")
+        self.assertIn("    url: http://192.168.30.30/api/mcp/assist\n", settings)
+        self.assertIn("    transport: http\n", settings)
+        self.assertIn("    auth_type: oauth_delegate\n", settings)
+        self.assertNotIn("auth_value:", settings)
+        self.assertIn("    allow_all_keys: false\n", settings)
+        self.assertIn("    available_on_public_internet: false\n", settings)
+        self.assertIn("    access_groups: [homeassistant-assist]\n", settings)
+        self.assertNotIn("homeassistant-assist", (ROOT / "scripts/setup-litellm-harness-mcp-access.py").read_text())
+        self.assertCountEqual([line.removeprefix("      - ") for line in tools.splitlines()], [
+            "homeassistant__GetLiveContext", "intent__HassTurnOn", "intent__HassTurnOff",
+            "intent__HassSetPosition", "intent__HassStopMoving", "light__HassLightSet",
+            "climate__HassClimateSetTemperature", "fan__HassFanSetSpeed",
+            "humidifier__HassHumidifierMode", "humidifier__HassHumidifierSetpoint",
+            "media_player__HassMediaNext", "media_player__HassMediaPrevious",
+            "media_player__HassMediaPause", "media_player__HassMediaUnpause",
+            "media_player__HassMediaPlayerMute", "media_player__HassMediaPlayerUnmute",
+            "media_player__HassSetVolume", "media_player__HassSetVolumeRelative",
+            "media_player__search_media", "media_player__play_media",
+            "vacuum__HassVacuumStart", "vacuum__HassVacuumReturnToBase", "vacuum__HassVacuumCleanArea",
+            "lawn_mower__HassLawnMowerDock", "lawn_mower__HassLawnMowerStartMowing",
+        ])
 
     def test_goma_uses_private_per_user_oauth(self):
         goma = CONFIG.split("  goma:\n", 1)[1].split("  nod:\n", 1)[0]

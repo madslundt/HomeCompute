@@ -921,6 +921,40 @@ mcp_servers:
     description: Public library documentation lookup from Context7
     allow_all_keys: false
     access_groups: [docs-public, all-harness-mcps]
+  homeassistant:
+    url: http://192.168.30.30/api/mcp/assist
+    transport: http
+    auth_type: oauth_delegate
+    description: Read live states and control devices exposed to Home Assistant Assist
+    allow_all_keys: false
+    available_on_public_internet: false
+    access_groups: [homeassistant-assist]
+    allowed_tools:
+      - homeassistant__GetLiveContext
+      - intent__HassTurnOn
+      - intent__HassTurnOff
+      - intent__HassSetPosition
+      - intent__HassStopMoving
+      - light__HassLightSet
+      - climate__HassClimateSetTemperature
+      - fan__HassFanSetSpeed
+      - humidifier__HassHumidifierMode
+      - humidifier__HassHumidifierSetpoint
+      - media_player__HassMediaNext
+      - media_player__HassMediaPrevious
+      - media_player__HassMediaPause
+      - media_player__HassMediaUnpause
+      - media_player__HassMediaPlayerMute
+      - media_player__HassMediaPlayerUnmute
+      - media_player__HassSetVolume
+      - media_player__HassSetVolumeRelative
+      - media_player__search_media
+      - media_player__play_media
+      - vacuum__HassVacuumStart
+      - vacuum__HassVacuumReturnToBase
+      - vacuum__HassVacuumCleanArea
+      - lawn_mower__HassLawnMowerDock
+      - lawn_mower__HassLawnMowerStartMowing
   goma:
     url: https://mcp.goma.gg/mcp/konto
     transport: http

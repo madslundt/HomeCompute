@@ -342,6 +342,51 @@ the private LAN and household tailnet. See the
 [PodWave runbook](../podwave/README.md) for setup, DNS, provider configuration,
 backup, and recovery.
 
+### Home Assistant device control
+
+The private `homeassistant` alias uses Home Assistant's
+[Device control endpoint](https://www.home-assistant.io/integrations/mcp_server/#configuration-options)
+at `http://192.168.30.30/api/mcp/assist`. Enable **Model Context Protocol**
+under **Settings → System → AI** on Home Assistant and confirm the individual
+Device control URL is present. Keep the main URL's settings unchanged. The
+individual URL ignores the main URL's read-only setting. Review Assist exposure
+and user permissions before granting access, especially for locks, doors and
+scenes that can trigger other actions. The gateway allowlist permits live
+state lookup and device commands. It excludes general action calls, script
+tools, calendars and to-do lists.
+
+The Home Core release registers the alias without granting it to bots,
+shared harnesses or keyless LAN clients. For an approved connection, grant
+`homeassistant-assist` to a dedicated LiteLLM key restricted to `/mcp`.
+Use Streamable HTTP at `https://llm.home.arpa/mcp` with these secure headers.
+
+| Header | Value |
+| --- | --- |
+| `x-litellm-api-key` | `Bearer <client virtual key>` |
+| `x-mcp-servers` | `homeassistant` |
+| `x-mcp-homeassistant-authorization` | `Bearer <dedicated non-admin Home Assistant access token>` |
+
+Keep the token in the client's secret store. It can carry broader permissions
+outside MCP. The gateway-to-appliance hop uses plain HTTP on the private
+services LAN, so keep that traffic on the trusted segment.
+
+After rollout, verify `tools/list` includes
+`homeassistant-homeassistant__GetLiveContext` and the controls for exposed
+devices. Call only the state lookup with `{}` and discard the result. Check
+that a shared-only key cannot select the alias and that a missing Home
+Assistant token prevents calls. Test writes with a fixture. To withdraw
+access, revoke the grant and token. Roll back the Home Core release to
+remove the registration.
+
+For a LiteLLM-only rollout over the existing Goma mount, first verify the
+prior revisions in the [Goma rollout](#scoped-rollout-over-outlook-drafts).
+Use that command with the reviewed Home Assistant revision, replacing
+`--goma-mcp` with
+`--homeassistant-mcp --previous-goma-revision ee32eed79aea924f5703a35d6390442ea412043f`.
+Keep all four earlier revision arguments. The guard checks the prior mounts
+and accepts only the reviewed alias and tool list. Repeat with `rollback`
+and the same arguments to restore the Goma mount without changing any keys.
+
 ### Goma account connection
 
 [Goma](https://goma.gg/ai-assistenter) can look up Danish grocery prices,

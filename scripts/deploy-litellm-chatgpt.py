@@ -110,6 +110,17 @@ def verify_fjord_prior(baseline, prior):
         render_fjord_access(read_only, prior)
 
 
+def render_homeassistant(baseline: str, source: str) -> str:
+    """Pin the reviewed Assist endpoint, credential policy and exact tool list."""
+    digest = "f7c50d68272d25e539a828757e309608accb3ae986925c82d36a5686ad3d733f"
+    entries = re.findall(r"^  homeassistant:\n(?:    [^\n]+\n)+", source, re.M)
+    if ("  homeassistant:\n" in baseline or len(entries) != 1
+            or hashlib.sha256(entries[0].encode()).hexdigest() != digest
+            or source.replace(entries[0], "") != baseline):
+        raise ValueError("Expected only the reviewed Home Assistant MCP registration")
+    return source
+
+
 def render_goma(baseline, source):
     """Add only Goma and its private OAuth callback origin."""
     origin = """environment_variables:
@@ -315,7 +326,8 @@ def install_config(path, text):
 
 def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
            previous_fjord_revision=None, outlook_mcp=False, invoice_mcp=False, previous_outlook_revision=None,
-           outlook_drafts=False, previous_invoice_revision=None, goma_mcp=False, previous_drafts_revision=None):
+           outlook_drafts=False, previous_invoice_revision=None, goma_mcp=False, previous_drafts_revision=None,
+           homeassistant_mcp=False, previous_goma_revision=None):
     if os.geteuid() != 0 or socket.gethostname() != "home-core":
         raise ValueError("Run as root on home-core")
     with (STATE / "deploy.lock").open("a") as lock:
@@ -331,7 +343,9 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
             raise ValueError("The full-release marker and clean active checkout must agree")
 
         baseline = release / CONFIG
-        if goma_mcp:
+        if homeassistant_mcp:
+            directory, render = "litellm-homeassistant-mcp", render_homeassistant
+        elif goma_mcp:
             directory, render = "litellm-goma-mcp", render_goma
         elif outlook_drafts:
             directory, render = "litellm-outlook-drafts", render_drafts
@@ -346,7 +360,8 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
         else:
             directory, render = "litellm-chatgpt", render_aliases
         generated = STATE / directory / f"{base_revision}-{revision}.yaml"
-        extend_drafts = outlook_drafts or (goma_mcp and previous_drafts_revision)
+        extend_goma = goma_mcp or (homeassistant_mcp and previous_goma_revision)
+        extend_drafts = outlook_drafts or (extend_goma and previous_drafts_revision)
         extend_invoice = invoice_mcp or (extend_drafts and previous_invoice_revision)
         if previous_fjord_revision:
             if (not (fjord_mcp or outlook_mcp or (extend_invoice and previous_outlook_revision))
@@ -372,11 +387,18 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
             render_invoice(baseline.read_text(), prior.read_text())
             baseline = prior
         if previous_drafts_revision:
-            if (not goma_mcp or not SHA.fullmatch(previous_drafts_revision)
+            if (not extend_goma or not SHA.fullmatch(previous_drafts_revision)
                     or previous_drafts_revision == revision):
                 raise ValueError("Expected a distinct prior Outlook drafts rollout revision")
             prior = STATE / "litellm-outlook-drafts" / f"{base_revision}-{previous_drafts_revision}.yaml"
             render_drafts(baseline.read_text(), prior.read_text())
+            baseline = prior
+        if previous_goma_revision:
+            if (not homeassistant_mcp or not SHA.fullmatch(previous_goma_revision)
+                    or previous_goma_revision == revision):
+                raise ValueError("Expected a distinct prior Goma rollout revision")
+            prior = STATE / "litellm-goma-mcp" / f"{base_revision}-{previous_goma_revision}.yaml"
+            render_goma(baseline.read_text(), prior.read_text())
             baseline = prior
         container = inspection()
         current = mounted_source(container)
@@ -395,7 +417,7 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
         if desired != current:
             checksum = change_config(
                 release, current, desired, container["Image"],
-                reconcile_legacy_key=not (automation_reasoning or fjord_mcp or outlook_mcp or invoice_mcp or outlook_drafts or goma_mcp),
+                reconcile_legacy_key=render is render_aliases,
             )
         print(f"LiteLLM {action} verified on host release {base_revision}")
         print(f"Source revision {revision}; mounted config SHA-256 {checksum}")
@@ -406,6 +428,8 @@ def main():
     parser.add_argument("action", choices=("apply", "rollback"))
     parser.add_argument("revision")
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--homeassistant-mcp", action="store_true", help="Add only the private Assist MCP alias")
+    parser.add_argument("--previous-goma-revision", help="Preserve the active scoped Goma rollout")
     scope.add_argument("--goma-mcp", action="store_true", help="Add only private Goma MCP and its callback origin")
     parser.add_argument("--previous-drafts-revision", help="Preserve the active scoped Outlook drafts rollout")
     scope.add_argument("--outlook-drafts", action="store_true", help="Add only the owner Outlook draft tool")
@@ -425,6 +449,7 @@ def main():
         parser.error("revision must be a full lowercase Git SHA")
     try:
         deploy(args.action, args.revision, automation_reasoning=args.automation_reasoning,
+               homeassistant_mcp=args.homeassistant_mcp, previous_goma_revision=args.previous_goma_revision,
                goma_mcp=args.goma_mcp, previous_drafts_revision=args.previous_drafts_revision,
                fjord_mcp=args.fjord_mcp, outlook_mcp=args.outlook_mcp,
                outlook_drafts=args.outlook_drafts, previous_invoice_revision=args.previous_invoice_revision,

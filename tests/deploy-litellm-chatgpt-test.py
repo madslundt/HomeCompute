@@ -71,6 +71,17 @@ class ChatGPTConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 DEPLOY.render_fjord_access(READ_ONLY, candidate)
 
+    def test_assist_rollout_only_adds_the_private_device_alias(self):
+        entry = SOURCE[SOURCE.index("  homeassistant:\n"):SOURCE.index("  goma:\n")]
+        prior = SOURCE.replace(entry, "")
+        self.assertEqual(DEPLOY.render_homeassistant(prior, SOURCE), SOURCE)
+        for candidate in (prior, SOURCE + entry, SOURCE.replace("/api/mcp/assist", "/api/mcp"),
+                          SOURCE.replace("homeassistant-assist", "all-harness-mcps"),
+                          SOURCE.replace("intent__HassTurnOn", "homeassistant__call_action"),
+                          SOURCE.replace("goma-account", "other"), SOURCE + "# unrelated"):
+            with self.assertRaises(ValueError):
+                DEPLOY.render_homeassistant(prior, candidate)
+
     def test_goma_preserves_other_servers_and_rejects_unrelated_edits(self):
         prior = SOURCE[:SOURCE.index("  goma:\n")] + SOURCE[SOURCE.index("  nod:\n"):]
         prior = prior.replace("environment_variables:\n  PROXY_BASE_URL: https://llm.home.arpa\n\n", "")
