@@ -77,6 +77,8 @@ for (const host of [
 const tailnet = homepage('home-core.tail479ad.ts.net');
 assert.equal(tailnet.links.some(link => link.href.includes('/usage/')), false);
 assert.equal(homepage('home-core.home.arpa', { withCard: false }).frames.length, 0);
+const everyday = services.split(/^-/m).find(group => group.startsWith(' Everyday:'));
+assert.match(everyday, /- Fjord:\s+id: homecore-fjord\s+icon: [^\n]+\s+href: http:\/\/192\.168\.30\.122:18088\/\s*\n/);
 assert.match(services, /- Spark models:\s+id: homecore-comfyui\s+icon: [^\n]+\s+href: https:\/\/models\.home\.arpa\/control\/\s+description: Text, images and video · LLM returns after 30 minutes idle/);
 assert.match(services, /- LiteLLM Models:\s+id: homecore-litellm\s+icon: mdi-brain\s+href: https:\/\/llm\.home\.arpa\/ui\/model-hub-table\/\s*\n/);
 assert.doesNotMatch(services, /LiteLLM Gateway:|MCP Gateway:|Model Manager:|AI Token Usage:/);
