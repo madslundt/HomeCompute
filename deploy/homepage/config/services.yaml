@@ -14,7 +14,7 @@
     - Fjord:
         id: homecore-fjord
         icon: mdi-wallet-outline
-        href: http://192.168.30.122:18088/
+        href: https://fjord.home.arpa/
         description: Track household spending and review expenses
 
     - Chessmate:

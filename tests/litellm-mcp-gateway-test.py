@@ -197,7 +197,11 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertIn("available_on_public_internet: false", fjord)
         self.assertIn("access_groups: [fjord-read, all-harness-mcps]", fjord)
         self.assertIn("allowed_tools: [spending_summary, spending_period, spending_months, find_expenses]", fjord)
-        self.assertNotIn("fjord", CADDY)
+        # Only the web UI is proxied. The private tools stay on the gateway.
+        site = CADDY.split("\nfjord.home.arpa {", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(site, r"@tools path /mcp /mcp/\*\s+respond @tools 404\s+reverse_proxy 192\.168\.30\.122:18088")
+        self.assertEqual(CADDY.count(":18088"), 1)
+        self.assertNotIn("fjord", CADDY.replace("fjord.home.arpa", "").replace("@fjord ", ""))
 
     def test_openbot_nod_is_outside_shared_and_public_mcp_grants(self) -> None:
         nod = CONFIG.split("  nod:\n", 1)[1].split("  n8n:\n", 1)[0]

@@ -37,9 +37,10 @@ The `homecompute-daythread-tailscale` systemd unit in
 `modules/nixos/tailscale.nix` declaratively restores this listener on subsequent
 NixOS activations and boots after that configuration has been deployed.
 
-The **Fjord** card under **Everyday** opens `http://192.168.30.122:18088/`.
-Fjord has no login, so keep it on the trusted LAN. The card links directly
-to the app without fetching any financial data.
+The **Fjord** card under **Everyday** opens `https://fjord.home.arpa/`.
+Fjord has no login. Only the trusted Default LAN and approved tailnet
+clients should have access. Homepage fetches no financial data.
+See [private DNS and HTTPS setup](../control-plane/README.md#fjord).
 
 The **Chessmate** card opens `https://chessmate.home.arpa/`.
 

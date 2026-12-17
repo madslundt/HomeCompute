@@ -823,3 +823,43 @@ starting `whisper-primary` and `whisper-http` with `up -d --build --wait`.
 Acceptance verifies the pinned upstream weight SHA-256 and records a private
 manifest; startup verifies it offline. Only the relay publishes a loopback port.
 The forwarding-only Spark account must permit `127.0.0.1:8007`.
+
+## Fjord
+
+In UniFi Network, open **Settings → Policy Table → Create New Policy → DNS**
+and apply the Host (A) record from [fjord-dns.json](../../config/fjord-dns.json).
+Use the manual TTL in seconds. The tailnet already forwards `home.arpa` to
+the UniFi resolver over the approved subnet route. Keep both Tailscale DNS
+and subnet routes enabled on remote clients. No public record or Funnel is
+needed. Clients must trust the existing home Caddy root.
+
+Fjord has no login. Restrict its HTTPS site to the trusted Default LAN
+and approved tailnet clients. Keep the existing private MCP endpoint
+separate. The external Fjord deployment must accept the new Host from its
+Docker gateway, require the edge's HTTPS forwarded scheme and pass both to
+the application. Check the gateway after recreating its Docker network.
+Bank consent must use an exact callback registered with the provider.
+Keep bank configuration, identifiers and signing keys outside HomeCompute.
+
+For a separate ingress rollout, stage the published SHA as described under
+the gateway hostname rollout above. Check the live Compose paths, hashes
+and maintenance markers under the deployment locks. Proceed only when the
+Caddyfile diff adds just this site and redirect, the dashboard diff changes
+only the Fjord link and both Compose files, Caddy entrypoint and remaining
+dashboard config are identical. Keep both original Compose paths for
+rollback. Run on Core with `release` set to the clean published checkout.
+
+```sh
+sudo docker exec -i homecompute-control-plane-caddy-1 /bin/sh /opt/homecompute/caddy-entrypoint.sh \
+  caddy validate --config - --adapter caddyfile < "$release/deploy/control-plane/Caddyfile"
+sudo docker compose --env-file /etc/homecompute/control-plane.env -f "$release/deploy/control-plane/compose.yaml" \
+  up -d --no-deps --pull never --wait caddy
+sudo docker compose --env-file /etc/homecompute/homepage.env -f "$release/deploy/homepage/compose.yaml" \
+  up -d --no-deps --pull never --wait homepage
+```
+
+Check `curl -fsS https://fjord.home.arpa/api/health` from an allowed client,
+HTTP redirection, cross-origin rejection and the Everyday link. On failure
+repeat the Compose commands with the previous paths in reverse order.
+For retirement remove only the matching UniFi record. A scoped rollout
+leaves the host-wide release pointer and unrelated services unchanged.

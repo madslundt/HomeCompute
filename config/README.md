@@ -17,6 +17,7 @@ they do not use them as production configuration in place.
 | `paseo-dns.json` | Home LAN DNS | Private `paseo.home.arpa` A record for the coding workspace, shared via Tailscale split DNS |
 | `paseo-unifi-dhcp.json` | UniFi Default VLAN DHCP | Classless host route for the Paseo gateway and the existing default route, applied through the [Paseo runbook](../deploy/paseo/README.md#trusted-wi-fi-route) |
 | `paperclip-dns.json` | Home LAN DNS | Private `paperclip.home.arpa` A record for Paperclip; apply in UniFi DNS and verify from a client |
+| `fjord-dns.json` | Home LAN DNS | Private `fjord.home.arpa` A record for the household web app, shared via Tailscale split DNS |
 | `podwave-dns.json` | Home LAN DNS | Private `podwave.home.arpa` A record for PodWave; apply in UniFi DNS and verify from a client |
 | `openbot-agent-roster.json` | OpenBot UI and `scripts/configure-openbot-hermes.py` | OpenBot agent identities, local and ChatGPT subscription provider/model assignments, role skill assignments, instructions, and least-privilege UI settings |
 | `hermes-chatgpt-profiles.json` | `scripts/setup-hermes-chatgpt-profiles.py` | Owner Hermes profiles and their one-to-one ChatGPT LiteLLM model aliases; credentials remain external |
