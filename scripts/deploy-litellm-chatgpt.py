@@ -110,12 +110,30 @@ def verify_fjord_prior(baseline, prior):
         render_fjord_access(read_only, prior)
 
 
+ASSIST_PREFIX = """  homeassistant:
+    url: http://192.168.30.30/api/mcp/assist
+    transport: http
+"""
+ASSIST_DELEGATED = ASSIST_PREFIX + "    auth_type: oauth_delegate\n"
+ASSIST_AUTH = ASSIST_PREFIX + """    auth_type: oauth2
+    oauth2_flow: authorization_code
+    authorization_url: http://192.168.30.30/auth/authorize
+    token_url: http://192.168.30.30/auth/token
+"""
+
+
+def render_assist_auth(baseline: str, source: str) -> str:
+    if baseline.count(ASSIST_DELEGATED) != 1 or baseline.replace(ASSIST_DELEGATED, ASSIST_AUTH) != source:
+        raise ValueError("Expected only the Assist per-user authentication change")
+    return source
+
+
 def render_homeassistant(baseline: str, source: str) -> str:
     """Pin the reviewed Assist endpoint, credential policy and exact tool list."""
     digest = "f7c50d68272d25e539a828757e309608accb3ae986925c82d36a5686ad3d733f"
     entries = re.findall(r"^  homeassistant:\n(?:    [^\n]+\n)+", source, re.M)
     if ("  homeassistant:\n" in baseline or len(entries) != 1
-            or hashlib.sha256(entries[0].encode()).hexdigest() != digest
+            or hashlib.sha256(entries[0].replace(ASSIST_AUTH, ASSIST_DELEGATED).encode()).hexdigest() != digest
             or source.replace(entries[0], "") != baseline):
         raise ValueError("Expected only the reviewed Home Assistant MCP registration")
     return source
@@ -327,7 +345,7 @@ def install_config(path, text):
 def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
            previous_fjord_revision=None, outlook_mcp=False, invoice_mcp=False, previous_outlook_revision=None,
            outlook_drafts=False, previous_invoice_revision=None, goma_mcp=False, previous_drafts_revision=None,
-           homeassistant_mcp=False, previous_goma_revision=None):
+           homeassistant_mcp=False, previous_goma_revision=None, previous_assist_revision=None):
     if os.geteuid() != 0 or socket.gethostname() != "home-core":
         raise ValueError("Run as root on home-core")
     with (STATE / "deploy.lock").open("a") as lock:
@@ -400,6 +418,13 @@ def deploy(action, revision, *, automation_reasoning=False, fjord_mcp=False,
             prior = STATE / "litellm-goma-mcp" / f"{base_revision}-{previous_goma_revision}.yaml"
             render_goma(baseline.read_text(), prior.read_text())
             baseline = prior
+        if previous_assist_revision:
+            if (not homeassistant_mcp or not SHA.fullmatch(previous_assist_revision)
+                    or previous_assist_revision == revision):
+                raise ValueError("Expected a distinct prior Home Assistant revision")
+            prior = STATE / directory / f"{base_revision}-{previous_assist_revision}.yaml"
+            render_homeassistant(baseline.read_text(), prior.read_text())
+            baseline, render = prior, render_assist_auth
         container = inspection()
         current = mounted_source(container)
         if current not in (baseline, generated):
@@ -428,7 +453,8 @@ def main():
     parser.add_argument("action", choices=("apply", "rollback"))
     parser.add_argument("revision")
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--homeassistant-mcp", action="store_true", help="Add only the private Assist MCP alias")
+    scope.add_argument("--homeassistant-mcp", action="store_true", help="Apply only the private Assist MCP change")
+    parser.add_argument("--previous-assist-revision", help="Upgrade the existing delegated Assist alias")
     parser.add_argument("--previous-goma-revision", help="Preserve the active scoped Goma rollout")
     scope.add_argument("--goma-mcp", action="store_true", help="Add only private Goma MCP and its callback origin")
     parser.add_argument("--previous-drafts-revision", help="Preserve the active scoped Outlook drafts rollout")
@@ -450,6 +476,7 @@ def main():
     try:
         deploy(args.action, args.revision, automation_reasoning=args.automation_reasoning,
                homeassistant_mcp=args.homeassistant_mcp, previous_goma_revision=args.previous_goma_revision,
+               previous_assist_revision=args.previous_assist_revision,
                goma_mcp=args.goma_mcp, previous_drafts_revision=args.previous_drafts_revision,
                fjord_mcp=args.fjord_mcp, outlook_mcp=args.outlook_mcp,
                outlook_drafts=args.outlook_drafts, previous_invoice_revision=args.previous_invoice_revision,

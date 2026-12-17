@@ -176,6 +176,12 @@ the reviewed published revision on Core. This leaves model access at
 sudo python3 scripts/setup-litellm-harness-mcp-access.py --openbot-catalog-only
 ```
 
+For [Home Assistant device control](../control-plane/README.md#home-assistant-device-control),
+enroll the owner separately on Home Core. LiteLLM supplies the owner's
+dedicated Assist credential. Leave the existing MCP connection and headers
+unchanged. All OpenBot agents using this connection can read and control
+devices exposed to Assist, and cloud models may receive tool results.
+
 For Goma, use a separate authorization code flow for the owner key. Start
 a loopback client with a random state and S256 PKCE, then open
 `https://llm.home.arpa/goma/authorize` with client ID `goma`, the loopback

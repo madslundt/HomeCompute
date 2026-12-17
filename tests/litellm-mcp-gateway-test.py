@@ -127,12 +127,14 @@ class LiteLLMMCPGatewayTests(unittest.TestCase):
         self.assertEqual(delete.args[0], "/key/delete")
         self.assertRegex(delete.args[1]["keys"][0], r"^[a-f0-9]{64}$")
 
-    def test_homeassistant_requires_a_private_grant_and_delegated_device_access(self) -> None:
+    def test_homeassistant_requires_a_private_grant_and_user_credential(self) -> None:
         entry = CONFIG.split("  homeassistant:\n", 1)[1].split("  goma:\n", 1)[0]
         settings, tools = entry.split("    allowed_tools:\n")
         self.assertIn("    url: http://192.168.30.30/api/mcp/assist\n", settings)
         self.assertIn("    transport: http\n", settings)
-        self.assertIn("    auth_type: oauth_delegate\n", settings)
+        self.assertIn("    auth_type: oauth2\n", settings)
+        self.assertIn("    oauth2_flow: authorization_code\n", settings)
+        self.assertNotIn("delegate_auth_to_upstream", settings)
         self.assertNotIn("auth_value:", settings)
         self.assertIn("    allow_all_keys: false\n", settings)
         self.assertIn("    available_on_public_internet: false\n", settings)

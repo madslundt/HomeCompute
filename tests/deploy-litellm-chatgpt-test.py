@@ -75,12 +75,18 @@ class ChatGPTConfigTests(unittest.TestCase):
         entry = SOURCE[SOURCE.index("  homeassistant:\n"):SOURCE.index("  goma:\n")]
         prior = SOURCE.replace(entry, "")
         self.assertEqual(DEPLOY.render_homeassistant(prior, SOURCE), SOURCE)
+        delegated = SOURCE.replace(DEPLOY.ASSIST_AUTH, DEPLOY.ASSIST_DELEGATED)
+        self.assertEqual(DEPLOY.render_homeassistant(prior, delegated), delegated)
+        self.assertEqual(DEPLOY.render_assist_auth(delegated, SOURCE), SOURCE)
         for candidate in (prior, SOURCE + entry, SOURCE.replace("/api/mcp/assist", "/api/mcp"),
                           SOURCE.replace("homeassistant-assist", "all-harness-mcps"),
+                          SOURCE.replace(DEPLOY.ASSIST_AUTH, "    auth_type: none\n"),
                           SOURCE.replace("intent__HassTurnOn", "homeassistant__call_action"),
                           SOURCE.replace("goma-account", "other"), SOURCE + "# unrelated"):
             with self.assertRaises(ValueError):
                 DEPLOY.render_homeassistant(prior, candidate)
+            with self.assertRaises(ValueError):
+                DEPLOY.render_assist_auth(delegated, candidate)
 
     def test_goma_preserves_other_servers_and_rejects_unrelated_edits(self):
         prior = SOURCE[:SOURCE.index("  goma:\n")] + SOURCE[SOURCE.index("  nod:\n"):]

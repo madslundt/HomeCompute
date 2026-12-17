@@ -924,7 +924,10 @@ mcp_servers:
   homeassistant:
     url: http://192.168.30.30/api/mcp/assist
     transport: http
-    auth_type: oauth_delegate
+    auth_type: oauth2
+    oauth2_flow: authorization_code
+    authorization_url: http://192.168.30.30/auth/authorize
+    token_url: http://192.168.30.30/auth/token
     description: Read live states and control devices exposed to Home Assistant Assist
     allow_all_keys: false
     available_on_public_internet: false

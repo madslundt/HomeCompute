@@ -355,37 +355,48 @@ scenes that can trigger other actions. The gateway allowlist permits live
 state lookup and device commands. It excludes general action calls, script
 tools, calendars and to-do lists.
 
-The Home Core release registers the alias without granting it to bots,
-shared harnesses or keyless LAN clients. For an approved connection, grant
-`homeassistant-assist` to a dedicated LiteLLM key restricted to `/mcp`.
-Use Streamable HTTP at `https://llm.home.arpa/mcp` with these secure headers.
+The gateway registration and bot enrollment are separate. Only grant
+`homeassistant-assist` to `openbot-agent` and `grokbot-mcp`. OpenBot shares
+the connection across its agents. Grok keeps its existing MCP-only route.
+Both use their existing LiteLLM authentication at `https://llm.home.arpa/mcp`.
+LiteLLM supplies a different stored credential for each user. Keep Home
+Assistant credentials out of bot headers and logs. They can carry broader
+permissions outside MCP. The gateway-to-appliance hop uses plain HTTP on
+the trusted services LAN.
 
-| Header | Value |
-| --- | --- |
-| `x-litellm-api-key` | `Bearer <client virtual key>` |
-| `x-mcp-servers` | `homeassistant` |
-| `x-mcp-homeassistant-authorization` | `Bearer <dedicated non-admin Home Assistant access token>` |
-
-Keep the token in the client's secret store. It can carry broader permissions
-outside MCP. The gateway-to-appliance hop uses plain HTTP on the private
-services LAN, so keep that traffic on the trusted segment.
-
-After rollout, verify `tools/list` includes
-`homeassistant-homeassistant__GetLiveContext` and the controls for exposed
-devices. Call only the state lookup with `{}` and discard the result. Check
-that a shared-only key cannot select the alias and that a missing Home
-Assistant token prevents calls. Test writes with a fixture. To withdraw
-access, revoke the grant and token. Roll back the Home Core release to
-remove the registration.
-
-For a LiteLLM-only rollout over the existing Goma mount, first verify the
-prior revisions in the [Goma rollout](#scoped-rollout-over-outlook-drafts).
+For a LiteLLM-only upgrade of the existing delegated alias, first verify
+the mounts in the [Goma rollout](#scoped-rollout-over-outlook-drafts).
 Use that command with the reviewed Home Assistant revision, replacing
 `--goma-mcp` with
-`--homeassistant-mcp --previous-goma-revision ee32eed79aea924f5703a35d6390442ea412043f`.
+`--homeassistant-mcp --previous-assist-revision 98abf357e5e9d7e8a8fb05bd93054605ea2fc6f0 --previous-goma-revision ee32eed79aea924f5703a35d6390442ea412043f`.
 Keep all four earlier revision arguments. The guard checks the prior mounts
-and accepts only the reviewed alias and tool list. Repeat with `rollback`
-and the same arguments to restore the Goma mount without changing any keys.
+and allows only the authentication change. Use `rollback` with the same
+arguments to restore the delegated alias. This leaves runtime grants and
+accounts intact.
+
+After deploying the gateway, inspect enrollment from the reviewed published
+checkout. Repeat with `--apply` after the final dash inside the SSH command
+to enroll both bots.
+
+```sh
+revision=$(git rev-parse HEAD)
+git show "${revision}:scripts/setup-homeassistant-mcp.py" | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes home-core 'sudo -n python3 -B -'
+```
+
+Setup creates local-only, non-admin users `LiteLLM OpenBot` and `LiteLLM Grok`
+through Home Assistant's authentication API. It discards the random passwords,
+revokes the login sessions and stores 365-day access tokens using LiteLLM's
+per-user credential API. The operator credential stays on Home Core. Review
+incomplete enrollments manually. To withdraw access, remove the group from
+the affected key, delete its saved server credential and revoke the matching
+dedicated Home Assistant account. To renew before expiry, remove the old
+credential and dedicated account, then repeat enrollment and verify access.
+
+Verify the aggregate `tools/list` through each bot's own connection. Check
+for `homeassistant-homeassistant__GetLiveContext` and the exposed controls.
+Call only the state lookup with `{"domain":"light"}` and discard the results.
+Check that keyless LAN clients cannot select the alias. Test writes with a
+fixture.
 
 ### Goma account connection
 
