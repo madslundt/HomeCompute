@@ -9,7 +9,6 @@ from typing import Any
 
 SOURCES = {"package-update-report", "docker-image-report", "mcp-update-report", "host-update-report"}
 TTL = 129600  # A missed daily collection becomes stale after 36 hours.
-MCP_TTL = 691200  # A missed weekly MCP run becomes stale after eight days.
 MCP_STATUSES = {"current", "succeeded", "approval_required", "failed", "uncertain", "blocked"}
 MCP_REASONS = {"not_checked", "operator_reconciliation_required", "fresh_exact_plan_requires_approval",
                "preparation_or_execution_refused"}
@@ -18,7 +17,7 @@ HOST_STATUSES = {"current", "succeeded", "approval_required", "review", "blocked
 
 
 def ttl(source: str) -> int:
-    return MCP_TTL if source.split(".")[0] == "mcp-update-report" else TTL
+    return TTL
 
 
 def project_host(system: dict[str, Any], raw: dict[str, Any], now: datetime,
@@ -105,7 +104,7 @@ def project_mcp(system: dict[str, Any], raw: dict[str, Any], now: datetime,
         if generated.tzinfo is None:
             raise ValueError("timezone required")
         generated = generated.astimezone(timezone.utc)
-        if not -30 <= (now - generated).total_seconds() <= MCP_TTL:
+        if not -30 <= (now - generated).total_seconds() <= TTL:
             return unavailable("stale")
         components = report["components"]
         if (not isinstance(components, list) or len(components) != 2
@@ -143,7 +142,7 @@ def project_mcp(system: dict[str, Any], raw: dict[str, Any], now: datetime,
                   make(source + ".coverage", "degraded" if errors else "healthy", coverage)]
         for row in result:
             row["observed_at"] = stamp
-            row["expires_at"] = (generated + timedelta(seconds=MCP_TTL)).isoformat().replace("+00:00", "Z")
+            row["expires_at"] = (generated + timedelta(seconds=TTL)).isoformat().replace("+00:00", "Z")
         return result
     except (ValueError, KeyError, TypeError, OverflowError):
         return unavailable("unsupported_schema")

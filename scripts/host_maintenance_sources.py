@@ -5,7 +5,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from docker_image_updates import PublicHTTPS, Registry, reference, inventory_local
+from docker_image_updates import MAX_CONTAINERS, PublicHTTPS, Registry, reference, inventory_local
 from infrastructure_update_policy import classify_version
 
 TAG_VERSION = re.compile(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)([-_.][A-Za-z0-9_.-]+)?\Z')
@@ -119,7 +119,7 @@ def discover(host, tracking, *, inventory=None, registry_factory=Registry):
         raise ValueError('reviewed image tracking policy required')
     inventory = inventory if inventory is not None else inventory_local()
     rows = inventory.get('containers') if isinstance(inventory, dict) else None
-    if not isinstance(rows, list) or len(rows) > 128:
+    if not isinstance(rows, list) or len(rows) > MAX_CONTAINERS:
         raise ValueError('bounded Docker inventory required')
     result, cache = [], {}
     for row in rows:

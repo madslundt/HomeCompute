@@ -189,9 +189,9 @@ must be configured separately after restore validation. The initial 2 CPU /
 
 ## Aula MCP
 
-The weekly maintenance builder loads both Compose env files in production order.
+The daily maintenance builder loads both Compose env files in production order.
 It verifies the SOPS Inbox file by hash and checks the resource limits even on
-a no-change week. If a patch fails, rebase it on the pinned upstream commit,
+a no-change run. If a patch fails, rebase it on the pinned upstream commit,
 check both patches in order and reinstall the
 [reviewed maintenance bundles](../../docs/homecompute-operations.md#home-core-automatic-maintenance).
 Keep migrations and incomplete upstream evidence behind root approval.

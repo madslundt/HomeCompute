@@ -108,14 +108,19 @@ At 05:55 Copenhagen time the root timer builds a private lock-only refresh of
 the **deployed** checkout. It compares the complete running and proposed Nix
 closures. Matching counts of the named generated files in
 `scripts/infrastructure_update_policy.py` may accompany real patch/minor
-updates. Kernel modules must agree with the single kernel version and stay on
-one major.minor line. Unknown artifacts, package additions/removals, channel
+updates. This includes the NixOS help, HTML manual and configuration reference
+manpage outputs. Changes to their counts still require review. Kernel modules
+must agree with the single kernel version and stay on one major.minor line.
+Unknown artifacts, package additions/removals, channel
 changes, major upgrades, ambiguous versions, versionless changes outside the
 list, and a diverged boot profile need review. The verified activation runs
 through the system manager so that Home Manager can update homes. No reboot is
 scheduled. A new kernel takes effect on the next attended boot.
 
-The Docker inventory includes stopped containers, which stay stopped.
+The Docker inventory includes stopped containers, which stay stopped. Discovery,
+tracking and the shared-mount check allow up to 128 containers, including
+rollback copies. Outlook follows the Python 3.12 slim-bookworm registry line
+for review. Daythread and the digest-only Grok connector require source review.
 `config/docker-image-tracking.json` selects registry and source builds.
 `scripts/core_image_policy.py` restricts unattended replacements to named,
 source-owned Caddy, Homepage, Valkey and runtime sidecars. Keep the existing
@@ -133,7 +138,10 @@ private profiles, Pi and custom Dockerfiles remain source review items.
 Dependabot proposes base changes for repository builds. A pull request does
 not authorize a new application build on the host.
 
-On Mondays at 09:20 the separate MCP builder checks Aula and Tilbudstrølden.
+At 08:20 Copenhagen time each day the separate MCP builder checks Aula and
+Tilbudstrølden, after the host runner's two-hour window. Both timers are
+persistent and can catch up after downtime. The MCP builder retains the
+original `weekly.lock` and `weekly-attempts.json` across schedule changes.
 If GitHub reports an exhausted hourly quota during release discovery, the job
 waits once for the indicated reset (at most one hour plus five seconds) and
 checks again before registering a plan. The retry never replays an execution.
@@ -147,8 +155,9 @@ Home Core sends one summary per report day to the existing owner-only Home
 Assistant Inbox. It resolves the configured owner through the local recipient
 directory using the existing SOPS Inbox secret. No new credential is needed.
 A missing or ambiguous recipient and a missing delivery receipt fail visibly.
-The summary includes the most recent weekly result. Read the actual report
-when a unit fails, since a delivery failure can follow a successful update.
+The summary includes the most recent MCP result up to 36 hours old. Read the
+actual report when a unit fails, since a delivery failure can follow a
+successful update.
 
 Use a clean published release under `/srv/homecompute/releases/FULL_SHA` to
 upgrade maintenance independently of application rollout. First compare the
@@ -168,6 +177,20 @@ python3 scripts/setup-maintenance-monitor.py --host home-core --source "$PWD" --
 python3 -I /opt/homecompute/host-maintenance/setup-host-maintenance.py --preview-images
 systemctl list-timers --all 'homecompute-*-update.timer'
 ```
+
+The OpenClaw update feed also treats MCP results older than 36 hours as stale.
+For a separate refresh of just its maintenance reader, compare the installed
+`/opt/homecompute/openclaw-communication/scripts/maintenance_observations.py`
+against the previous release. Use the reviewed previous file SHA-256 from Git.
+From the clean published checkout run as root on home-core.
+
+```sh
+python3 scripts/setup-openclaw-core-communication.py --maintenance-reader PREVIOUS_FILE_SHA256 --source "$PWD"
+```
+
+This replaces the reader atomically and restarts the adapter only if active.
+Keep the prior release. For rollback run the same installer with the current
+file hash and the prior release as `--source`.
 
 The preview makes registry queries without pulling or changing containers.
 Running either update service can apply eligible releases. Verify both reports,

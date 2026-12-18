@@ -54,10 +54,10 @@ class McpMaintenanceSetupTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def weekly(self, controller, prepare=prepared):
+    def scheduled(self, controller, prepare=prepared):
         with patch.object(setup, 'STATE', self.state), patch.object(setup, 'PUBLIC', self.public), \
              patch.object(setup, 'safe', side_effect=lambda p, **kwargs: Path(p)):
-            return setup.run_weekly(controller, prepare)
+            return setup.run_scheduled(controller, prepare)
 
     def test_hash_binds_every_recipe_and_installer(self):
         _, before = setup.bundle(self.source)
@@ -86,11 +86,11 @@ class McpMaintenanceSetupTest(unittest.TestCase):
             path.chmod(0o644)
 
     def test_dry_run_has_no_root_requirement_or_mutation(self):
-        with patch.object(setup, 'install') as install, patch.object(setup, 'weekly') as weekly, \
+        with patch.object(setup, 'install') as install, patch.object(setup, 'scheduled') as scheduled, \
              patch.object(setup.subprocess, 'run') as run, contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(setup.main(['--source', str(self.source)]), 0)
         self.assertFalse(json.loads(out.getvalue())['installed'])
-        install.assert_not_called(); weekly.assert_not_called(); run.assert_not_called()
+        install.assert_not_called(); scheduled.assert_not_called(); run.assert_not_called()
 
     def test_install_requires_hash_root_and_reviewed_host(self):
         for uid, host, digest in ((1000, 'home-core', '0' * 64), (0, 'other', '0' * 64),
@@ -102,14 +102,14 @@ class McpMaintenanceSetupTest(unittest.TestCase):
                     setup.install(self.source, digest)
                 directory.assert_not_called()
 
-    def test_weekly_fixed_schedule_is_bounded_without_retry(self):
+    def test_daily_fixed_schedule_is_bounded_without_retry(self):
         service, timer = setup.service(), setup.timer()
         self.assertIn('User=root\n', service)
         self.assertIn('Type=oneshot\n', service)
         self.assertIn('TimeoutStartSec=7300\n', service)
         self.assertIn('Restart=no\n', service)
-        self.assertIn(' --weekly\n', service)
-        self.assertIn('OnCalendar=Mon *-*-* 09:20:00 Europe/Copenhagen\n', timer)
+        self.assertIn(' --run\n', service)
+        self.assertIn('OnCalendar=*-*-* 08:20:00 Europe/Copenhagen\n', timer)
         self.assertIn('Persistent=true\n', timer)
         self.assertNotIn('OnUnitActiveSec', timer)
 
@@ -119,7 +119,7 @@ class McpMaintenanceSetupTest(unittest.TestCase):
             with self.subTest(classification=classification, override=override):
                 (self.state / 'weekly-attempts.json').unlink(missing_ok=True)
                 controller = Controller(classification, override=override)
-                result = self.weekly(controller)
+                result = self.scheduled(controller)
                 self.assertEqual(len(controller.runs), expected)
                 self.assertEqual(len(controller.registered), 2)
                 self.assertEqual([r['component'] for r in result['components']], list(setup.COMPONENTS))
@@ -130,16 +130,16 @@ class McpMaintenanceSetupTest(unittest.TestCase):
         controller = Controller()
         def current(*args):
             raise ValueError('no increasing stable MCP release')
-        result = self.weekly(controller, current)
+        result = self.scheduled(controller, current)
         self.assertTrue(all(r['status'] == 'current' for r in result['components']))
         self.assertEqual(controller.registered, [])
         def unsafe(*args):
             raise ValueError('token=DO-NOT-LEAK')
-        result = self.weekly(controller, unsafe)
+        result = self.scheduled(controller, unsafe)
         self.assertTrue(all(r['status'] == 'failed' for r in result['components']))
         self.assertNotIn('DO-NOT-LEAK', json.dumps(result))
 
-    def test_weekly_waits_once_only_for_a_bounded_github_quota_reset_before_registration(self):
+    def test_scheduled_waits_once_only_for_a_bounded_github_quota_reset_before_registration(self):
         from urllib.error import HTTPError
         def refused(reset, code=403, remaining='0'):
             return HTTPError('https://api.github.com/repos/owner/project/releases/latest', code,
@@ -155,7 +155,7 @@ class McpMaintenanceSetupTest(unittest.TestCase):
             with patch.object(setup.time, 'time', return_value=1000), patch.object(setup.time, 'sleep') as sleep:
                 def check(*args):
                     raise errors.pop(0)
-                result = self.weekly(controller, check)
+                result = self.scheduled(controller, check)
                 self.assertEqual(sleep.call_count, waits)
                 if waits:
                     sleep.assert_called_once_with(55)
@@ -168,15 +168,15 @@ class McpMaintenanceSetupTest(unittest.TestCase):
             with self.subTest(status=status):
                 (self.state / 'weekly-attempts.json').unlink(missing_ok=True)
                 controller = Controller(status=status)
-                self.weekly(controller)
+                self.scheduled(controller)
                 self.assertEqual(len(controller.runs), 2)
-                result = self.weekly(controller)
+                result = self.scheduled(controller)
                 self.assertEqual(len(controller.runs), 2)
                 self.assertTrue(all(r['status'] == 'blocked' for r in result['components']))
         (self.state / 'weekly-attempts.json').write_text(json.dumps({
             c: {'status': 'executing'} for c in setup.COMPONENTS}))
         controller = Controller()
-        result = self.weekly(controller)
+        result = self.scheduled(controller)
         self.assertEqual(controller.registered, [])
         self.assertTrue(all(r['status'] == 'uncertain' for r in result['components']))
 

@@ -116,15 +116,15 @@ class MaintenanceTest(unittest.TestCase):
         self.assertFalse(any(x["status"] == "healthy" for x in rows))
         self.assertTrue(all(x["status"] == "degraded" for x in rows if x["check_id"].endswith(".coverage")))
 
-    def test_weekly_mcp_freshness_does_not_extend_daily_sources(self):
+    def test_mcp_freshness_matches_daily_sources(self):
         system, raw = mcp_fixture()
-        rows = report(system, raw, NOW + timedelta(days=7))["observations"]
+        rows = report(system, raw, NOW + timedelta(hours=25))["observations"]
         self.assertTrue(all(row["status"] == "healthy" for row in rows))
-        self.assertTrue(all(row["expires_at"] == observer.iso(NOW + timedelta(days=8)) for row in rows))
-        stale = report(system, raw, NOW + timedelta(days=9))["observations"]
+        self.assertTrue(all(row["expires_at"] == observer.iso(NOW + timedelta(hours=36)) for row in rows))
+        stale = report(system, raw, NOW + timedelta(hours=37))["observations"]
         self.assertEqual([row["status"] for row in stale], ["unknown", "degraded"])
         self.assertTrue(all(row["evidence"] == {"reason": "stale"} for row in stale))
-        self.assertEqual(ttl("mcp-update-report.coverage"), 691200)
+        self.assertEqual(ttl("mcp-update-report.coverage"), 129600)
         self.assertEqual(ttl("package-update-report"), 129600)
         self.assertEqual(ttl("docker-image-report.coverage"), 129600)
 

@@ -32,6 +32,13 @@ def policy(lane='registry'):
 
 
 class DiscoveryTest(unittest.TestCase):
+    def test_core_connector_inventory_uses_the_reviewed_build_or_registry(self):
+        rules = json.loads((ROOT / 'config/docker-image-tracking.json').read_text())['hosts']['home-core']['containers']
+        for name in ('daythread-mcp', 'grok-mcp-connector-1'):
+            self.assertEqual(rules[name], {'source_lane': 'source_pin', 'tracked_tag': None})
+        self.assertEqual(rules['homecompute-outlook-outlook-mcp-1'],
+                         {'source_lane': 'registry', 'tracked_tag': '3.12-slim-bookworm'})
+
     def test_spark_whisper_image_tracking_uses_cpp_source_pins_and_keeps_vllm_rollback(self):
         tracking = json.loads((ROOT / 'config/docker-image-tracking.json').read_text())['hosts']['home-spark']['containers']
         self.assertEqual(tracking['gb10-whisper-cpp-primary'], {

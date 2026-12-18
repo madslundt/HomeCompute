@@ -162,6 +162,19 @@ class ImageTests(unittest.TestCase):
         self.assertIn("new-deployment",json.dumps(report))
         self.assertFalse(report["automatic_actions"])
 
+    def test_inventory_and_union_allow_rollback_copies_but_remain_bounded(self):
+        policy = {"schema_version": 1, "containers": {}}
+        rows = [{"container": f"retained-{i}", "image": "local:build", "repo_digests": []}
+                for i in range(128)]
+        snapshot = {"schema_version": 1, "containers": rows}
+        self.assertEqual(len(updates.collect("home-core", policy, snapshot)["images"]), 128)
+        policy["containers"]["absent"] = {"tracked_tag": None, "source_lane": "source_pin"}
+        with self.assertRaisesRegex(ValueError, "union"):
+            updates.collect("home-core", policy, snapshot)
+        rows.append({"container": "extra"})
+        with self.assertRaisesRegex(ValueError, "snapshot"):
+            updates.collect("home-core", policy, snapshot)
+
     def test_inventory_commands_and_targets_are_finite_metadata_only(self):
         calls=[]
         def runner(argv,**kwargs):

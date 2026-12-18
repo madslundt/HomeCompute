@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install reviewed MCP recipes and a weekly routine-only maintenance schedule.
+"""Install reviewed MCP recipes and a daily routine-only maintenance schedule.
 
 Default is a hash-only dry run. Installation starts the timer, never its update
 service. Private state/candidates survive installation; prior recipes are backed
@@ -107,14 +107,14 @@ def bundle(source):
 
 def service():
     return f'''[Unit]
-Description=HomeCompute weekly reviewed MCP routine updates
+Description=HomeCompute daily reviewed MCP routine updates
 After=network-online.target docker.service
 Wants=network-online.target
 [Service]
 Type=oneshot
 User=root
 Group=root
-ExecStart={PYTHON} -I {DEST}/setup-mcp-maintenance.py --weekly
+ExecStart={PYTHON} -I {DEST}/setup-mcp-maintenance.py --run
 Environment=PATH=/run/current-system/sw/bin:/usr/bin:/bin
 Environment=HOME=/root
 Environment=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
@@ -139,9 +139,9 @@ TasksMax=256
 
 def timer():
     return f'''[Unit]
-Description=Weekly Aula and TilbudsTrolden updates
+Description=Daily Aula and TilbudsTrolden updates
 [Timer]
-OnCalendar=Mon *-*-* 09:20:00 Europe/Copenhagen
+OnCalendar=*-*-* 08:20:00 Europe/Copenhagen
 Persistent=true
 AccuracySec=1min
 Unit={NAME}.service
@@ -251,6 +251,7 @@ def install(source, expected):
             'updates_run': 0, 'state_preserved': True, 'recipe_backup': str(backup)}
 
 
+# Retain the original weekly ledger and lock names across timer upgrades and rollbacks.
 def read_attempts():
     path = STATE / 'weekly-attempts.json'
     if not path.exists() and not path.is_symlink():
@@ -267,7 +268,7 @@ def read_attempts():
     return value
 
 
-def run_weekly(controller, prepare):
+def run_scheduled(controller, prepare):
     """The root ledger reserves an attempt before execution, including crashes."""
     attempts, rows = read_attempts(), []
     waited_for_quota = False
@@ -279,7 +280,7 @@ def run_weekly(controller, prepare):
                              reason='operator_reconciliation_required'))
             continue
         try:
-            output = STATE / ('weekly-' + uuid.uuid4().hex + '.json')
+            output = STATE / ('scheduled-' + uuid.uuid4().hex + '.json')
             while True:
                 try:
                     metadata = prepare(controller, component, output)
@@ -336,7 +337,7 @@ def run_weekly(controller, prepare):
     return result
 
 
-def weekly():
+def scheduled():
     require_host()
     safe(STATE, directory=True); safe(PUBLIC, directory=True)
     lock = STATE / 'weekly.lock'
@@ -349,7 +350,7 @@ def weekly():
             raise ValueError('private scheduler lock required')
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         controller, prepare = runtime()
-        return run_weekly(controller, prepare)
+        return run_scheduled(controller, prepare)
     finally:
         os.close(fd)
 
@@ -358,18 +359,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path)
     parser.add_argument('--bundle-sha256')
-    parser.add_argument('--weekly', action='store_true')
+    parser.add_argument('--run', '--weekly', action='store_true')
     args = parser.parse_args(argv)
     try:
-        if args.weekly:
+        if args.run:
             if args.source or args.bundle_sha256:
-                raise ValueError('weekly execution uses only installed paths')
-            result = weekly()
+                raise ValueError('scheduled execution uses only installed paths')
+            result = scheduled()
         elif args.source:
             result = install(args.source, args.bundle_sha256) if args.bundle_sha256 else {
                 'bundle_sha256': bundle(args.source)[1], 'installed': False, 'updates_run': 0}
         else:
-            raise ValueError('source or fixed weekly selector required')
+            raise ValueError('source or fixed run selector required')
         print(json.dumps(result)); return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         print('MCP maintenance refused; preserve private state and reconcile the root ledger.', file=sys.stderr)

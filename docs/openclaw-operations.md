@@ -71,7 +71,7 @@ solver effects; NVIDIA, kernel, runtime and major changes remain for review.
 Snap's existing refresh service remains responsible for snap updates. Imperative
 Nix profiles, source-pinned tools and user Python tools are explicit review gaps.
 
-The MCP lane checks published stable releases each Monday at 09:20 Copenhagen
+The MCP lane checks published stable releases daily at 08:20 Copenhagen
 through `homecompute-mcp-update.timer`. Owner authorization permits tested patch
 and minor releases; a 0.x minor change remains a major compatibility change.
 The trusted builder pins release commits, applies the reviewed patches, runs

@@ -19,6 +19,7 @@ from typing import Any, Callable
 from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_CONTAINERS = 128  # Include retained rollback containers in discovery and shared-mount checks.
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 NAME = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*")
 TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
@@ -250,13 +251,13 @@ def check_image(host: str, row: dict[str, Any], registry: Registry, tracked_tag:
     return output
 
 
-REMOTE = r'''import subprocess,json,re
+REMOTE = f"MAX_CONTAINERS = {MAX_CONTAINERS}\n" + r'''import subprocess,json,re
 def run(args):
  r=subprocess.run(args,capture_output=True,text=True,timeout=20,check=True)
  if len(r.stdout)>131072: raise ValueError('metadata budget')
  return r.stdout
 ids=run(['docker','ps','--all','--format','{{.ID}}']).splitlines()
-if len(ids)>64 or any(not re.fullmatch('[a-f0-9]{12,64}',x) for x in ids): raise ValueError('container budget')
+if len(ids)>MAX_CONTAINERS or any(not re.fullmatch('[a-f0-9]{12,64}',x) for x in ids): raise ValueError('container budget')
 rows=[]
 for cid in ids:
  c=json.loads(run(['docker','inspect','--format','{"container":{{json .Name}},"running":{{json .State.Running}},"image":{{json .Config.Image}},"image_id":{{json .Image}}}',cid]))
@@ -284,7 +285,7 @@ def collect_remote(host: str, runner: Callable[..., Any] = subprocess.run) -> di
     if result.returncode or len(result.stdout) > 262144:
         raise ValueError("deployed image metadata unavailable")
     value = json.loads(result.stdout)
-    if not isinstance(value, dict) or value.get("schema_version") != 1 or not isinstance(value.get("containers"), list) or len(value["containers"]) > 64:
+    if not isinstance(value, dict) or value.get("schema_version") != 1 or not isinstance(value.get("containers"), list) or len(value["containers"]) > MAX_CONTAINERS:
         raise ValueError("invalid deployed image snapshot")
     return value
 
@@ -300,7 +301,7 @@ def collect(host: str, policy: dict[str, Any], snapshot: dict[str, Any] | None =
             registry: Registry | None = None) -> dict[str, Any]:
     if (host not in {"home-core", "home-spark", "agents-guest"} or not isinstance(policy, dict)
             or set(policy) != {"schema_version", "containers"} or policy["schema_version"] != 1
-            or not isinstance(policy["containers"], dict) or len(policy["containers"]) > 64):
+            or not isinstance(policy["containers"], dict) or len(policy["containers"]) > MAX_CONTAINERS):
         raise ValueError("invalid reviewed tracking registry")
     for name, rule in policy["containers"].items():
         if (not isinstance(name, str) or not CONTAINER.fullmatch(name) or not isinstance(rule, dict)
@@ -309,7 +310,7 @@ def collect(host: str, policy: dict[str, Any], snapshot: dict[str, Any] | None =
             raise ValueError("invalid reviewed container tracking policy")
     snapshot = snapshot if snapshot is not None else inventory_local()
     if (not isinstance(snapshot, dict) or snapshot.get("schema_version") != 1 or not isinstance(snapshot.get("containers"), list)
-            or len(snapshot["containers"]) > 64):
+            or len(snapshot["containers"]) > MAX_CONTAINERS):
         raise ValueError("invalid deployed image snapshot")
     deployed = {}
     for row in snapshot["containers"]:
@@ -321,7 +322,7 @@ def collect(host: str, policy: dict[str, Any], snapshot: dict[str, Any] | None =
     generated = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     rules = {name: {"tracked_tag": None, "source_lane": "registry"} for name in deployed}
     rules.update(policy["containers"])
-    if len(rules) > 64:
+    if len(rules) > MAX_CONTAINERS:
         raise ValueError("deployed tracking union exceeds budget")
     for name, rule in rules.items():
         if name in deployed:

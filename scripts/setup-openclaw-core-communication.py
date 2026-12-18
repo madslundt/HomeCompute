@@ -407,6 +407,32 @@ def write(path: Path, content: bytes) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
+def update_maintenance_reader(source: Path, expected: str) -> dict[str, Any]:
+    """Refresh report freshness rules without restaging unrelated communication services."""
+    name = 'scripts/maintenance_observations.py'
+    target = DEST / name
+    for parent in (DEST.parent, DEST, target.parent):
+        protected_directory(parent, 0, False)
+    info = target.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o644 or info.st_size > 1024 * 1024):
+        raise ValueError('trusted installed maintenance reader required')
+    previous = target.read_bytes()
+    candidate = source_bundle(source)[0][name]
+    digest = hashlib.sha256(candidate).hexdigest()
+    if previous == candidate:
+        return {'changed': False, 'sha256': digest}
+    if hashlib.sha256(previous).hexdigest() != expected:
+        raise ValueError('maintenance reader differs from reviewed preimage')
+    write(target, candidate)
+    try:
+        call('systemctl', 'try-restart', PREFIX + 'adapter.service')
+    except (OSError, subprocess.SubprocessError):
+        write(target, previous)
+        raise
+    return {'changed': True, 'previous_sha256': expected, 'sha256': digest}
+
+
 def enable(name: str, enabled: bool, *, timer_unit: bool = False) -> None:
     directory = 'timers.target.wants' if timer_unit else 'multi-user.target.wants'
     suffix = '.timer' if timer_unit else '.service'
@@ -494,13 +520,14 @@ def activate(telegram: bool = False) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group()
+    actions.add_argument('--maintenance-reader', metavar='OLD_SHA256', help='refresh only the maintenance report reader')
     actions.add_argument('--install', action='store_true', help='stage and enable adapter/feeds; start nothing; Telegram disabled')
     actions.add_argument('--activate-services', action='store_true', help='start adapter/task/update feeds after migration')
     actions.add_argument('--activate-telegram', action='store_true', help='retired: Telegram is outbound-only')
     parser.add_argument('--source', type=Path, help='trusted checkout containing scripts/config; required for install')
     args = parser.parse_args(argv)
     try:
-        if not any((args.install, args.activate_services, args.activate_telegram)):
+        if not any((args.maintenance_reader, args.install, args.activate_services, args.activate_telegram)):
             print(json.dumps({**{name: service(name) for name in NAMES},
                               **{name + '.timer': timer(name) for name in TIMERS}}, indent=2))
             return 0
@@ -508,7 +535,11 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError('requires root on home-core')
         if not PYTHON.is_file():
             raise ValueError('NixOS Python runtime unavailable')
-        if args.install:
+        if args.maintenance_reader:
+            if args.source is None:
+                raise ValueError('--maintenance-reader requires --source')
+            result = update_maintenance_reader(args.source, args.maintenance_reader)
+        elif args.install:
             if args.source is None:
                 raise ValueError('--install requires --source')
             files, digest = source_bundle(args.source)

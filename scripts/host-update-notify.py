@@ -98,11 +98,11 @@ def inbox_summary(report, mcp):
                 detail = f"{item['installed']} → {item['candidate']} ({detail})"
             lines.append(f"- {name} — {detail}")
     if mcp:
-        lines.extend(['', '## Weekly MCP check · ' + mcp['generated_at'][:10]])
+        lines.extend(['', '## Daily MCP check · ' + mcp['generated_at'][:10]])
         for row in mcp['components']:
             lines.append(f"- {row['component']} — {row['status'].replace('_', ' ')}")
     else:
-        lines.append('Weekly MCP report unavailable.')
+        lines.append('Daily MCP report stale or unavailable.')
     lines.extend(['', 'Review held changes on home-core. Prepare a fresh plan for approval.'])
     return headline, '\n'.join(lines)[:10000]
 
@@ -118,7 +118,7 @@ def deliver_inbox(report):
             raise ValueError('invalid MCP report')
         mcp = json.loads(path.read_bytes())
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(mcp['generated_at'])).total_seconds()
-        if mcp['host'] != 'home-core' or not 0 <= age < 8 * 86400:
+        if mcp['host'] != 'home-core' or not 0 <= age <= 36 * 3600:
             mcp = None
     except (OSError, KeyError, TypeError, ValueError):
         mcp = None

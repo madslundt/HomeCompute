@@ -28,6 +28,7 @@ CORE_GENERATED = frozenset({
     'etc-os-release', 'hm_fontconfigconf.d10hmfonts.conf',
     'home-configuration-reference-manpage', 'home-manager-files',
     'home-manager-generation', 'home-manager-path', 'issue', 'nixos-version',
+    'nixos-configuration-reference-manpage', 'nixos-help', 'nixos-manual-html',
     'shutdown-ramfs-contents.json', 'source', 'system-path', 'system-units',
     'unit-dbus-broker.service', 'unit-generate-shutdown-ramfs.service',
     'unit-home-manager-agent.service', 'unit-home-manager-mads.service',

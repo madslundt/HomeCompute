@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Core placement, least privilege and retained receiver admission boundaries."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -54,6 +55,29 @@ class CoreCommunicationTest(unittest.TestCase):
     def private(self, path, value):
         path.write_text(json.dumps(value))
         path.chmod(0o600)
+
+    def test_maintenance_reader_refresh_requires_exact_preimage_and_is_idempotent(self):
+        target = setup.DEST / 'scripts/maintenance_observations.py'
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b'old')
+        old = hashlib.sha256(b'old').hexdigest()
+        with patch.object(setup, 'protected_directory'), patch.object(setup, 'call') as call, \
+             patch.object(setup, 'source_bundle', return_value=({'scripts/maintenance_observations.py': b'new'}, '')), \
+             patch.object(Path, 'lstat', return_value=SimpleNamespace(
+                 st_uid=0, st_mode=0o100644, st_nlink=1, st_size=3)), \
+             patch.object(setup, 'write', side_effect=lambda path, content: path.write_bytes(content)):
+            with self.assertRaisesRegex(ValueError, 'preimage'):
+                setup.update_maintenance_reader(ROOT, '0' * 64)
+            self.assertEqual(target.read_bytes(), b'old')
+            call.side_effect = OSError()
+            with self.assertRaises(OSError):
+                setup.update_maintenance_reader(ROOT, old)
+            self.assertEqual(target.read_bytes(), b'old')
+            call.reset_mock(side_effect=True)
+            self.assertTrue(setup.update_maintenance_reader(ROOT, old)['changed'])
+            self.assertFalse(setup.update_maintenance_reader(ROOT, old)['changed'])
+            call.assert_called_once_with('systemctl', 'try-restart', 'homecompute-openclaw-adapter.service')
+            self.assertEqual(target.read_bytes(), b'new')
 
     def test_fixed_core_commands_and_restart_semantics(self):
         units = {name: setup.service(name) for name in setup.NAMES}

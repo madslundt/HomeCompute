@@ -103,6 +103,25 @@ class ParsingTests(unittest.TestCase):
         self.assertFalse(routine(old, new | {store('home-manager-files', 'e')}))
         self.assertFalse(routine(old | {store('db-1.2.3')}, new | {store('db-2.0.0')}))
 
+    def test_manual_outputs_only_accompany_real_same_channel_lock_updates(self):
+        from infrastructure_update_policy import classify_plan
+        def system(root, version, prefix):
+            return {root, store('omp-' + version, prefix),
+                    store('nixos-configuration-reference-manpage', prefix),
+                    store('nixos-manual-html', prefix), store('nixos-help', prefix),
+                    store('nixos-help', 'c' if prefix == 'a' else 'd')}
+        old, new = system(OLD, '19.7.1', 'a'), system(NEW, '19.8.1', 'b')
+        def classify(candidate, refresh=True):
+            rows, reasons = core.changes(old, candidate, OLD, NEW, lock_refresh=refresh)
+            policy = classify_plan(dict(target='home-core', operation='update', updates=rows))
+            return 'review' if reasons else policy['classification']
+        self.assertEqual(classify(new), 'routine')
+        self.assertEqual(classify(new, False), 'review')
+        self.assertEqual(classify(new - {store('nixos-help', 'd')}), 'review')
+        self.assertEqual(classify(new | {store('nixos-help-extra', 'e')}), 'review')
+        docs_only = new - {store('omp-19.8.1', 'b')} | {store('omp-19.7.1', 'a')}
+        self.assertEqual(classify(docs_only), 'unchanged')
+
     def test_channel_changes_and_unrecognized_release_are_never_routine(self):
         self.assertEqual(core.release(OLD), '26.05')
         self.assertEqual(core.release(store('nixos-system-home-core-unstable')), 'unknown')

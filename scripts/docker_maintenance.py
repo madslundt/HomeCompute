@@ -24,7 +24,7 @@ import uuid
 
 from core_image_policy import routine_image, qualified_patch
 import docker_maintenance_backup as backup
-from docker_image_updates import Registry, reference
+from docker_image_updates import MAX_CONTAINERS, Registry, reference
 from infrastructure_maintenance import canonical, root_json, trusted_path
 
 STATE = Path('/var/lib/homecompute-docker-maintenance')
@@ -257,7 +257,7 @@ class Maintenance:
             except (OSError, ValueError):
                 reasons.append('backup_requires_review')
             others = self.engine.request('GET', '/containers/json?all=1')
-            if not isinstance(others, list) or len(others) > 64:
+            if not isinstance(others, list) or len(others) > MAX_CONTAINERS:
                 raise ValueError('bounded daemon inventory required')
             for other in others:
                 if other['Id'] != old['Id'] and other.get('State') == 'running':
