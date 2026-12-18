@@ -397,6 +397,17 @@ def nix_report(release: Path = Path('/srv/homecompute/current'),
                 for record in (original, locked))
                 or not isinstance(branch, str) or not re.fullmatch(r'nixos-[0-9]{2}\.[0-9]{2}', branch)
                 or not SHA.fullmatch(locked.get('rev', ''))): raise ValueError('unsupported flake input')
+        # A lock-only refresh switches NixOS independently of the application checkout.
+        # Keep the approved branch from Git and measure the actual active generation.
+        version = runner(['/run/current-system/sw/bin/nixos-version', '--json'], env=ENV.copy(),
+                         cwd='/', capture_output=True, text=True, timeout=10, check=False)
+        if version.returncode or len(version.stdout) > 4096:
+            raise ValueError('active NixOS metadata unavailable')
+        active = json.loads(version.stdout)
+        installed = active['nixpkgsRevision']
+        if (not SHA.fullmatch(installed)
+                or active['nixosVersion'].split('.')[:2] != branch.removeprefix('nixos-').split('.')):
+            raise ValueError('active NixOS revision or channel unavailable')
         result = runner(['git', '-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-c', 'http.followRedirects=false',
                          'ls-remote', 'https://github.com/NixOS/nixpkgs.git', 'refs/heads/' + branch],
                         env=dict(ENV, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_TERMINAL_PROMPT='0'),
@@ -404,16 +415,16 @@ def nix_report(release: Path = Path('/srv/homecompute/current'),
         if result.returncode or len(result.stdout) > 4096: report.update(status='error', reason='upstream_unavailable'); return report
         head, ref = result.stdout.strip().split('\t')
         if not SHA.fullmatch(head) or ref != 'refs/heads/' + branch: raise ValueError('upstream metadata')
-        changed = locked['rev'] != head
+        changed = installed != head
         report.update(status='updates_available' if changed else 'current', refreshed=True, metadata_at=utc(),
                       coverage_complete=True,
-                      candidate_count=int(changed), candidates=[{'name': 'nixpkgs', 'installed': locked['rev'], 'candidate': head, 'security': None}] if changed else [])
+                      candidate_count=int(changed), candidates=[{'name': 'nixpkgs', 'installed': installed, 'candidate': head, 'security': None}] if changed else [])
         report['candidate_digest_sha256'] = hashlib.sha256(json.dumps(report['candidates'], sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-        report['provenance'] = {'source': 'deployed_flake_lock_and_public_branch', 'accepted_sources': 1,
+        report['provenance'] = {'source': 'active_nixos_and_public_branch', 'accepted_sources': 1,
                                 'skipped_sources': 0, 'branch': branch}
     except subprocess.TimeoutExpired: report.update(status='error', reason='deadline_exceeded')
     except OSError: report.update(reason='tool_missing')
-    except (ValueError, TypeError, KeyError, json.JSONDecodeError): report.update(reason='flake_unavailable')
+    except (ValueError, TypeError, KeyError, AttributeError): report.update(reason='flake_unavailable')
     return report
 
 
@@ -452,7 +463,8 @@ def project_report(value: Any, now: datetime, ttl: int = 86400) -> dict[str, Any
             if metadata.tzinfo is None or (now - metadata).total_seconds() < -60: raise ValueError('metadata time')
             result['metadata_at'] = metadata.isoformat()
         provenance = value['provenance']
-        if provenance['source'] not in {'none', 'isolated_signed_apt_indexes', 'system_apt_indexes', 'deployed_flake_lock_and_public_branch'}: raise ValueError('source')
+        if provenance['source'] not in {'none', 'isolated_signed_apt_indexes', 'system_apt_indexes',
+                                         'deployed_flake_lock_and_public_branch', 'active_nixos_and_public_branch'}: raise ValueError('source')
         result['provenance']['source'] = provenance['source']
         for key in ('accepted_sources', 'skipped_sources', 'installed_package_count', 'preference_file_count'):
             count = provenance.get(key, 0)

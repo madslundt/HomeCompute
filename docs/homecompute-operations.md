@@ -104,6 +104,11 @@ candidates. Use the per-host report above for scheduled maintenance outcomes.
 
 ### Home Core automatic maintenance
 
+The daily metadata monitor reads the approved Nixpkgs branch from the deployed
+`flake.lock` and the installed revision from `nixos-version --json`. A package
+refresh can advance the active system before the next application deployment.
+A missing revision or a release-channel mismatch yields an unknown result.
+
 At 05:55 Copenhagen time the root timer builds a private lock-only refresh of
 the **deployed** checkout. It compares the complete running and proposed Nix
 closures. Matching counts of the named generated files in

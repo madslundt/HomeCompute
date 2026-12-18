@@ -261,18 +261,33 @@ class PackageTests(unittest.TestCase):
                                 'locked': {'type': 'github', 'owner': 'NixOS', 'repo': 'nixpkgs', 'rev': 'a' * 40}}}}
             (directory / 'flake.lock').write_text(json.dumps(lock))
             calls = []
+            active = {'nixosVersion': '26.05.20261216.ccccccc', 'nixpkgsRevision': 'c' * 40}
             def runner(argv, **kwargs):
                 calls.append((argv, kwargs))
+                if argv == ['/run/current-system/sw/bin/nixos-version', '--json']:
+                    return subprocess.CompletedProcess(argv, 0, json.dumps(active), '')
                 return subprocess.CompletedProcess(argv, 0, 'b' * 40 + '\trefs/heads/nixos-26.05\n', '')
             report = packages.nix_report(directory, runner)
             self.assertEqual((report['status'], report['scope'], report['candidate_count']), ('updates_available', 'package_catalog', 1))
             self.assertIsNone(report['security_count'])
             self.assertIsNone(report['reboot_required'])
             self.assertIn('/run/current-system/sw/bin', calls[0][1]['env']['PATH'])
-            self.assertEqual(calls[0][0][-1], 'refs/heads/nixos-26.05')
+            self.assertEqual(report['candidates'][0]['installed'], 'c' * 40)
+            self.assertEqual(calls[1][0][-1], 'refs/heads/nixos-26.05')
             self.assertEqual(calls[0][1]['cwd'], '/')
-            self.assertNotIn('update', calls[0][0])
-            self.assertNotIn('switch', calls[0][0])
+            for command, _ in calls:
+                self.assertNotIn('update', command)
+                self.assertNotIn('switch', command)
+            # A successful scheduled refresh can be newer than the checkout.
+            active.update(nixosVersion='26.05.20261216.bbbbbbb', nixpkgsRevision='b' * 40)
+            current = packages.project_report(packages.nix_report(directory, runner), datetime.now(timezone.utc))
+            self.assertEqual((current['status'], current['candidate_count']), ('current', 0))
+            self.assertEqual(current['provenance']['source'], 'active_nixos_and_public_branch')
+            for invalid in ({'nixpkgsRevision': 'bbbbbbb'}, {'nixpkgsRevision': None}, {'nixosVersion': '26.11'}):
+                prior = active.copy()
+                active.update(invalid)
+                self.assertEqual(packages.nix_report(directory, runner)['status'], 'unknown')
+                active.update(prior)
             self.assertEqual(json.loads((directory / 'flake.lock').read_text()), lock)
 
 
