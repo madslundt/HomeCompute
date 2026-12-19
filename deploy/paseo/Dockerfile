@@ -1,4 +1,4 @@
-FROM nixos/nix:2.34.1@sha256:1d59121e0c361076b4f23c158d236702f2f045b3b477b51075b81ceb6188d34a AS blender-runtime
+FROM nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470 AS blender-runtime
 
 # Use the same pinned Blender and dependency closure as the Home Core shell.
 COPY --from=homecompute_source flake.lock /tmp/homecompute-flake.lock
