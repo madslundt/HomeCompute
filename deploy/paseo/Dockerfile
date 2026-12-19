@@ -34,7 +34,7 @@ RUN mkdir python-runtime \
     && chmod -R a+rX .venv python-runtime \
     && rm -rf tests website .github
 
-FROM ghcr.io/getpaseo/paseo:0.18.1@sha256:e9f76774d008f3eed51c08e4fc16905874031735e7cf527cc013b3ec4dc529f7
+FROM ghcr.io/getpaseo/paseo:0.21.5@sha256:e17a6b94e79b79d04df5af59ca39b0daaad4915ee74c199385098a066180fe01
 
 RUN set -eux; \
     printf '%s\n' \
