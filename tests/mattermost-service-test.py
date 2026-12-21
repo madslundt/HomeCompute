@@ -47,6 +47,13 @@ class MattermostServiceTests(unittest.TestCase):
                 patch.object(setup, 'private_read', self.user_read), patch.object(os, 'fchown'):
             return setup.initialize(self.state, self.site, '100.110.248.102')
 
+    def test_installer_and_release_use_the_same_image_pins(self):
+        template = (ROOT / 'config/mattermost.env.example').read_text().splitlines()
+        for key in ('MATTERMOST_IMAGE', 'POSTGRES_IMAGE', 'CADDY_IMAGE'):
+            with self.subTest(key=key):
+                pins = [line.partition('=')[2] for line in template if line.startswith(key + '=')]
+                self.assertEqual(pins, [setup.DEFAULTS[key]])
+
     def test_reviewed_primary_or_transport_url_and_official_digest_required(self):
         setup.validate_settings(self.settings(), self.state)
         setup.validate_settings({**self.settings(), 'MATTERMOST_SITE_URL': setup.PRIMARY_SITE}, self.state)

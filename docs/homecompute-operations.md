@@ -143,6 +143,18 @@ private profiles, Pi and custom Dockerfiles remain source review items.
 Dependabot proposes base changes for repository builds. A pull request does
 not authorize a new application build on the host.
 
+For the December 21 refresh, test n8n 3.6.8 and Open WebUI 0.14.3 against
+isolated SQLite restores with networking disabled. Keep workflows unpublished
+in the test copy. Check readiness, database integrity and retained records.
+Open WebUI migrates user archive state and pinned notes. Verify active users
+and note pins after migration. Keep the complete pre-upgrade data directory
+with the prior image for recovery. A code rollback alone cannot restore the
+old schema. Before the Mattermost 12.2.1 patch, verify a PostgreSQL dump and
+retain the controller's writable mount backups. Afterward reconcile its
+runtime pin through the [override procedure](operations/release-override-reconciliation.md)
+and verify authenticated API access. Keep the Immich server and ML images
+together on 3.4.2 pending a separate major migration review.
+
 At 08:20 Copenhagen time each day the separate MCP builder checks Aula and
 Tilbudstrølden, after the host runner's two-hour window. Both timers are
 persistent and can catch up after downtime. The MCP builder retains the

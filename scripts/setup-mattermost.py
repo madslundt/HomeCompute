@@ -30,7 +30,7 @@ HELPERS = ('setup-mattermost.py', 'bootstrap-mattermost.py', 'mattermost_agent_a
            'setup-mattermost-n8n.py', 'verify-mattermost-team.py', 'sync-mattermost-atlas.py',
            'organize-mattermost.py', 'setup-mattermost-household.py')
 DEFAULTS = {
-    'MATTERMOST_IMAGE': 'mattermost/mattermost-team-edition:12.2.0@sha256:12622c12b33b30a508a7a768e50c626ef75cd5a9e3677c342c612028538e59df',
+    'MATTERMOST_IMAGE': 'mattermost/mattermost-team-edition:12.2.1@sha256:a622768eb335d90f323f1be9358f62eaa642b0483daf25012bf9a9c1e0c7d956',
     'POSTGRES_IMAGE': 'postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d',
     'CADDY_IMAGE': 'caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0',
     'MATTERMOST_CERTIFICATE_ROOT': '/srv/state/control-plane/caddy-data/tailscale-tls',
