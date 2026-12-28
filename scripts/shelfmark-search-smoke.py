@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run on home-core as root; test authenticated searches without downloading books."""
 
+import argparse
 import http.cookiejar
 import json
 import shlex
@@ -12,6 +13,12 @@ import urllib.request
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--direct', action='store_true')
+    modes.add_argument('--releases', action='store_true')
+    parser.add_argument('--source', choices=('direct_download', 'libgen'), default='direct_download')
+    args = parser.parse_args()
     values = {}
     with open('/run/secrets/books_importer/environment') as secret_file:
         for line in secret_file:
@@ -33,12 +40,18 @@ def main():
     opener.open(login, timeout=10).close()
     with opener.open(base + '/config', timeout=10) as response:
         config = json.load(response)
-    mode = ('releases' if '--releases' in sys.argv else
-            'direct' if '--direct' in sys.argv else config['search_mode'])
+    mode = ('releases' if args.releases else
+            'direct' if args.direct else config['search_mode'])
     print(f"Shelfmark {config['release_version']}; search={mode}; "
           f"release timeout={config['release_search_timeout']}s", flush=True)
-    # Release fixtures must be books known to be indexed by the download source.
-    queries = ('harry potter', 'the hobbit') if mode == 'releases' else (
+    if args.releases or args.direct:
+        with opener.open(base + '/release-sources', timeout=10) as response:
+            enabled = {s['name'] for s in json.load(response) if s['enabled']}
+        if args.source not in enabled:
+            print(f'FAIL disabled source {args.source}')
+            return 1
+        print(f'Checking {args.source}', flush=True)
+    queries = ('pride and prejudice', 'dracula') if args.releases or args.direct else (
         'harry potter', 'witch mcfadden'
     )
     for query in queries:
@@ -57,16 +70,16 @@ def main():
             path = '/releases'
             params = {
                 'provider': book['provider'], 'book_id': book['provider_id'],
-                'title': book['title'], 'source': 'direct_download',
+                'title': book['title'], 'source': args.source,
                 'content_type': 'ebook', 'languages': 'en,da',
             }
             result_key = 'releases'
-            timeout = min(config['release_search_timeout'] + 15, 90)
+            timeout = config['release_search_timeout'] + 15
         elif mode == 'direct':
             path = '/releases'
-            params.update(source='direct_download', lang=['en', 'da'])
+            params.update(source=args.source, lang=['en', 'da'])
             result_key = 'releases'
-            timeout = min(config['release_search_timeout'] + 15, 90)
+            timeout = config['release_search_timeout'] + 15
         else:
             path = '/metadata/search'
             params.update(limit=10, content_type='ebook')
@@ -87,7 +100,7 @@ def main():
             print(f'FAIL {query}: {type(error).__name__} after '
                   f'{time.monotonic() - started:.2f}s', flush=True)
             if isinstance(error, urllib.error.HTTPError):
-                print(error.read().decode()[:1000], flush=True)
+                print(f'HTTP {error.code}', flush=True)
             return 1
     return 0
 

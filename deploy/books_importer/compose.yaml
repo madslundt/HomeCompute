@@ -15,8 +15,8 @@ services:
         max-size: 10m
         max-file: "3"
     environment:
-      PUID: "0"
-      PGID: "0"
+      PUID: "911"
+      PGID: "911"
       TZ: Europe/Copenhagen
       DOCKER_MODS: linuxserver/mods:universal-calibre@sha256:e249f43e8ba789d92e7d4abc2d00982ab94a0fb5c326fe7139f10d8601fd3edc
     volumes:
@@ -32,7 +32,8 @@ services:
     image: ${SHELFMARK_IMAGE:?Set SHELFMARK_IMAGE}
     restart: unless-stopped
     cpus: 2.0
-    mem_limit: 1g
+    mem_limit: 2g
+    shm_size: 512m
     pids_limit: 256
     security_opt:
       - no-new-privileges:true
@@ -42,8 +43,8 @@ services:
         max-size: 10m
         max-file: "3"
     environment:
-      PUID: "0"
-      PGID: "0"
+      PUID: "911"
+      PGID: "911"
       TZ: Europe/Copenhagen
       INGEST_DIR: /downloads
       # Use the host's NextDNS policy; external DoH endpoints are blocked.
@@ -51,9 +52,33 @@ services:
       USE_DOH: "false"
       # Catalogue searches remain usable when the download source is unavailable.
       SEARCH_MODE: universal
+      METADATA_PROVIDER: hardcover
+      BOOK_LANGUAGE: en,da
+      BOOKS_OUTPUT_MODE: folder
+      LIBRARY_CHECK_CALIBRE_ENABLED: "true"
+      CALIBRE_LIBRARY_DB_PATH: /calibre-library/metadata.db
+      # Direct Download searches OceanofPDF only. Libgen is a separate plugin.
+      DIRECT_DOWNLOAD_ENABLED: "true"
+      AA_BASE_URL: auto
+      AA_MIRROR_URLS: ""
+      OCEANOFPDF_MIRROR_URLS: https://oceanofpdf.com
+      SOURCE_PRIORITY: '[{"id":"oceanofpdf","enabled":true}]'
+      LIBGEN_SEARCH_ENABLED: "true"
+      LIBGEN_MIRROR_URLS: https://libgen.li
+      IRC_SERVER: ""
+      HARDCOVER_SYNC_ENABLED: "true"
+      HARDCOVER_SYNC_STATUSES: "1"
+      HARDCOVER_SYNC_CONTENT_TYPE: ebook
+      HARDCOVER_SYNC_INTERVAL: "60"
+      HARDCOVER_SYNC_INTERVAL_UNIT: minutes
+      AUTO_DOWNLOAD_ENABLED: "true"
+      AUTO_DOWNLOAD_FULFIL_BOOK_REQUESTS: "false"
+      AUTO_DOWNLOAD_EBOOK_SOURCE_PRIORITY: '[{"id":"direct_download","enabled":true},{"id":"libgen","enabled":true}]'
+      MAX_CONCURRENT_DOWNLOADS: "2"
     volumes:
       - /srv/state/books_importer/shelfmark_config:/config
       - /srv/state/books_importer/import:/downloads
+      - /srv/state/books_importer/library:/calibre-library:ro
     ports:
       - "127.0.0.1:8084:8084"
       - "${BOOKS_LAN_ADDRESS:?Set the home-core LAN address}:8084:8084"
@@ -75,20 +100,17 @@ services:
     # Startup ordering only; these dependencies do not guarantee readiness.
     depends_on:
       - cwa
-      - shelfmark
     environment:
       PUID: "0"
       PGID: "0"
       TZ: Europe/Copenhagen
-      SYNC_ON_START: "true"
+      # Only read status and metadata writes to CWA. No Shelfmark client.
+      SYNC_ON_START: "false"
+      SYNC_INTERVAL_SECONDS: "3600"
       HARDCOVER_API_KEY: ${HARDCOVER_API_KEY:?Set HARDCOVER_API_KEY in the runtime secrets file}
-      GOODREADS_RSS_URL: ${GOODREADS_RSS_URL:?Set GOODREADS_RSS_URL in the runtime secrets file}
       CWA_URL: http://cwa:8083
       CWA_USERNAME: ${CWA_USERNAME:?Set CWA_USERNAME in the runtime secrets file}
       CWA_PASSWORD: ${CWA_PASSWORD:?Set CWA_PASSWORD in the runtime secrets file}
-      SHELFMARK_URL: http://shelfmark:8084
-      SHELFMARK_USERNAME: ${SHELFMARK_USERNAME:?Set SHELFMARK_USERNAME in the runtime secrets file}
-      SHELFMARK_PASSWORD: ${SHELFMARK_PASSWORD:?Set SHELFMARK_PASSWORD in the runtime secrets file}
       STATE_FILE: /data/state.db
       LOG_LEVEL: INFO
     volumes:

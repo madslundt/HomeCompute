@@ -43,6 +43,7 @@ if rg -n 'homeConfigurations' "$REPO_ROOT/flake.nix"; then
 fi
 
 shell_files=(
+  "$REPO_ROOT/scripts/deploy-books-importer.sh"
   "$REPO_ROOT/scripts/setup-compute-flash-next.sh"
   "$REPO_ROOT/scripts/setup-compute-qwen4-trial.sh"
   "$REPO_ROOT/scripts/prepare-qwen-image-comfyui-spark.sh"
@@ -1276,6 +1277,21 @@ jq -e '
     (.ports | length == 3) and
     ([.ports[].host_ip] | sort == ["100.110.248.102", "127.0.0.1", "192.168.30.122"])) and
   (.services["shelfmark-automated"].ports == null) and
+  (.services["shelfmark-automated"].environment |
+    (has("SHELFMARK_URL") or has("SHELFMARK_PASSWORD") or has("GOODREADS_RSS_URL")) | not) and
+  (.services.cwa.environment.PUID == "911") and
+  (.services.shelfmark.environment.PUID == .services.cwa.environment.PUID) and
+  (.services.shelfmark.environment |
+    .LIBRARY_CHECK_CALIBRE_ENABLED == "true" and
+    .HARDCOVER_SYNC_ENABLED == "true" and .HARDCOVER_SYNC_CONTENT_TYPE == "ebook" and
+    .HARDCOVER_SYNC_STATUSES == "1" and .AUTO_DOWNLOAD_ENABLED == "true" and
+    .AA_MIRROR_URLS == "" and .IRC_SERVER == "" and
+    .LIBGEN_SEARCH_ENABLED == "true" and (.LIBGEN_MIRROR_URLS | startswith("https://")) and
+    (.OCEANOFPDF_MIRROR_URLS | startswith("https://")) and
+    (.SOURCE_PRIORITY | fromjson | map(select(.enabled).id) == ["oceanofpdf"]) and
+    (.AUTO_DOWNLOAD_EBOOK_SOURCE_PRIORITY | fromjson | map(select(.enabled).id) == ["direct_download","libgen"])) and
+  (.services.shelfmark.volumes | any(.target == "/calibre-library" and .read_only == true
+    and .source == "/srv/state/books_importer/library")) and
   (.networks.default.driver_opts["com.docker.network.bridge.host_binding_ipv4"] == "127.0.0.1")
 ' "$books_json" >/dev/null
 
