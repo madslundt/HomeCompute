@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-readonly IMAGE_REF=ghcr.io/nightly-labs/openbot@sha256:c9e086719927cd17017203e617953f40081007cda3cdc7f8d96632b1cda1f557
+readonly IMAGE_REF=ghcr.io/nightly-labs/openbot@sha256:aad5349335710b46f7e98c94cdfbf1c0f1cbe78eedb0aab48535a909be2c6c92
 readonly CONTAINER=homecompute-openbot
 [[ $# == 0 || ( $# == 1 && "$1" == homecompute-openbot-partner ) ]] || exit 2
 readonly target="${1:-$CONTAINER}"
